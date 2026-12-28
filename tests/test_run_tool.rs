@@ -106,7 +106,17 @@ fn run_schema_and_early_rejections() {
             "params": { "prompt": "x" },
         }),
     );
-    let session = session(&[INIT, &relative, &zero]);
+    let huge = call(
+        5,
+        "run",
+        serde_json::json!({
+            "host_name": "local",
+            "workflow_name": "image_sdxl_simple",
+            "timeout_seconds": u64::MAX,
+            "params": { "prompt": "x" },
+        }),
+    );
+    let session = session(&[INIT, &relative, &zero, &huge]);
 
     let response = session.responses.iter().find(|r| r["id"] == 3).unwrap();
     assert_eq!(response["result"]["isError"], true);
@@ -125,6 +135,18 @@ fn run_schema_and_early_rejections() {
     assert_eq!(response["result"]["isError"], true);
     assert!(
         text_of(response).contains("timeout_seconds must be greater than 0"),
+        "{}",
+        text_of(response)
+    );
+    assert_eq!(
+        response["result"]["structuredContent"],
+        serde_json::json!({ "errors": [text_of(response)] })
+    );
+
+    let response = session.responses.iter().find(|r| r["id"] == 5).unwrap();
+    assert_eq!(response["result"]["isError"], true);
+    assert!(
+        text_of(response).contains("timeout_seconds is too large"),
         "{}",
         text_of(response)
     );

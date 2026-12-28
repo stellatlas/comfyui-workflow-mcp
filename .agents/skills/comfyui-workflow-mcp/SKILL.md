@@ -27,7 +27,7 @@ description: Use comfyui-workflow-mcp to discover or run ComfyUI workflows. Use 
    - To pin a random seed, pass an integer within its `range` (including `0`).
    - For `file` parameters, pass an absolute path or a path starting with `~/` to an existing regular file with an extension. Pass only the path; do not read or encode the file contents yourself.
    - `output_path` is an optional output root (absolute or `~/`), not the final run directory. It must be non-empty; the server creates it if missing and creates a timestamped run directory under it.
-   - `timeout_seconds` must be a positive integer.
+   - `timeout_seconds` must be a positive integer within the supported timer range.
    - To avoid repeating stable arguments or to iterate on a previous run, consider `recipe_file`: an optional JSON file you can write yourself or reuse from an earlier run's `output_dir/recipe.json`. A run writes its effective inputs to `output_dir/recipe.json` once the run directory is created. For a simple one-off call, explicit arguments are usually clearer.
 5. **Run the workflow** — call `run(...)`:
 

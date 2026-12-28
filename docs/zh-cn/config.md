@@ -41,7 +41,7 @@ poll_interval_ms = 1000
 ```
 
 - `[descriptions]` 用来定制展示给 agent 的工具/参数说明和下一步提示；`[messages]` 用来定制校验和运行错误的文案模板。完整键名以 `sim/config.toml` 为准。
-- `timeout_seconds` 是一次运行的总时限，覆盖上传、提交、轮询和下载；`run` 调用里的 `timeout_seconds` 可以覆盖它，但必须是大于 0 的整数。
+- `timeout_seconds` 是一次运行的总时限，覆盖上传、提交、轮询和下载；`run` 调用里的 `timeout_seconds` 可以覆盖它，但必须是大于 0 且不超过系统计时器可表示范围的整数（过大的值会被拒绝）。
 - 配置、主机列表和工作流会在每次工具调用时重新读取；`log_level` 和 `paths.logs_dir` 只在程序启动时生效，修改后需要重启。
 
 ## 主机列表 `env.toml`

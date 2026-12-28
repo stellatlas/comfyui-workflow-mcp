@@ -366,6 +366,17 @@ fn recipe_scalar_values_are_validated_after_merge() {
         }"#,
     )
     .unwrap();
+    let huge = dir.path().join("huge-timeout.json");
+    std::fs::write(
+        &huge,
+        serde_json::to_vec(&json!({
+            "host_name": "local",
+            "workflow_name": "image_sdxl_simple",
+            "timeout_seconds": u64::MAX,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
 
     let relative_run = call(
         3,
@@ -377,7 +388,12 @@ fn recipe_scalar_values_are_validated_after_merge() {
         "run",
         json!({ "recipe_file": zero.display().to_string() }),
     );
-    let session = session_in(dir.path(), &[INIT, &relative_run, &zero_run]);
+    let huge_run = call(
+        5,
+        "run",
+        json!({ "recipe_file": huge.display().to_string() }),
+    );
+    let session = session_in(dir.path(), &[INIT, &relative_run, &zero_run, &huge_run]);
 
     let response = response_for(&session, 3);
     assert_eq!(response["result"]["isError"], true);
@@ -397,6 +413,16 @@ fn recipe_scalar_values_are_validated_after_merge() {
         "{text}"
     );
     assert!(text.contains("0"), "{text}");
+    assert_eq!(
+        response["result"]["structuredContent"],
+        json!({ "errors": [text] })
+    );
+
+    let response = response_for(&session, 5);
+    assert_eq!(response["result"]["isError"], true);
+    let text = text_of(response);
+    assert!(text.contains("timeout_seconds is too large"), "{text}");
+    assert!(text.contains(&u64::MAX.to_string()), "{text}");
     assert_eq!(
         response["result"]["structuredContent"],
         json!({ "errors": [text] })

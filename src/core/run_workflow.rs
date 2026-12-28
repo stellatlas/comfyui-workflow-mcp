@@ -3,7 +3,7 @@
 //! while the caller knows what it sent and the artifacts carry the values.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value as Json};
@@ -117,20 +117,13 @@ pub(crate) async fn execute(request: RunRequest) -> CallToolResult {
         Err(err) => return preflight_failure(vec![err], messages),
     };
 
-    let timeout_seconds = match explicit_timeout.or(recipe_timeout) {
-        None => loaded.setting.timings.timeout_seconds,
-        Some(0) => {
-            return preflight_failure(
-                vec![fill(
-                    &messages.tools.timeout_must_be_positive,
-                    &[("value", "0")],
-                )],
-                messages,
-            );
-        }
-        Some(seconds) => seconds,
+    let timeout_seconds = explicit_timeout
+        .or(recipe_timeout)
+        .unwrap_or(loaded.setting.timings.timeout_seconds);
+    let (timeout, deadline) = match timeout_settings(timeout_seconds, messages) {
+        Ok(settings) => settings,
+        Err(err) => return preflight_failure(vec![err], messages),
     };
-    let timeout = Duration::from_secs(timeout_seconds);
     let poll_interval = Duration::from_millis(loaded.setting.timings.poll_interval_ms);
     let params = recipe::merge_params(&recipe_params, explicit_params.as_ref());
 
@@ -139,17 +132,12 @@ pub(crate) async fn execute(request: RunRequest) -> CallToolResult {
         workflow = %workflow.name,
         "run"
     );
-    match execution::execute(
-        &client,
-        workflow,
-        &params,
-        &root,
+    let timing = execution::RunTiming {
+        deadline,
         timeout,
         poll_interval,
-        messages,
-    )
-    .await
-    {
+    };
+    match execution::execute(&client, workflow, &params, &root, timing, messages).await {
         Ok(output) => run_success(&output),
         Err(failure) => run_failure(
             failure.render_errors(messages),
@@ -161,6 +149,23 @@ pub(crate) async fn execute(request: RunRequest) -> CallToolResult {
 
 fn preflight_failure(errors: Vec<String>, messages: &Messages) -> CallToolResult {
     run_failure(errors, None, &messages.run.multiple_separator)
+}
+
+fn timeout_settings(seconds: u64, messages: &Messages) -> Result<(Duration, Instant), String> {
+    if seconds == 0 {
+        return Err(fill(
+            &messages.tools.timeout_must_be_positive,
+            &[("value", "0")],
+        ));
+    }
+    let timeout = Duration::from_secs(seconds);
+    let deadline = Instant::now().checked_add(timeout).ok_or_else(|| {
+        fill(
+            &messages.tools.timeout_too_large,
+            &[("value", &seconds.to_string())],
+        )
+    })?;
+    Ok((timeout, deadline))
 }
 
 fn missing_arg(key: &str, messages: &Messages) -> String {
@@ -187,7 +192,7 @@ fn output_root(
 
 #[cfg(test)]
 mod tests {
-    use super::output_root;
+    use super::{output_root, timeout_settings};
     use crate::config::builtin;
     use std::path::{Path, PathBuf};
 
@@ -251,6 +256,22 @@ mod tests {
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn timeout_must_be_positive_and_fit_the_timer() {
+        let messages = builtin();
+        assert!(
+            timeout_settings(0, messages)
+                .unwrap_err()
+                .contains("timeout_seconds must be greater than 0")
+        );
+        assert!(
+            timeout_settings(u64::MAX, messages)
+                .unwrap_err()
+                .contains("timeout_seconds is too large")
+        );
+        assert!(timeout_settings(5, messages).is_ok());
     }
 
     #[test]

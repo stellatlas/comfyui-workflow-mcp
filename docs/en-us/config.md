@@ -41,7 +41,7 @@ poll_interval_ms = 1000
 ```
 
 - `[descriptions]` customizes tool/parameter descriptions and next-step hints shown to agents; `[messages]` customizes message templates for validation and run errors. See `sim/config.toml` for the complete set of keys.
-- `timeout_seconds` is the total time limit for one run, covering upload, submission, polling, and download; `timeout_seconds` in a `run` call can override it, but it must be an integer greater than 0.
+- `timeout_seconds` is the total time limit for one run, covering upload, submission, polling, and download; `timeout_seconds` in a `run` call can override it, but it must be an integer greater than 0 that fits in the system timer's representable range (larger values are rejected).
 - Configuration, the host list, and workflows are re-read on every tool call; `log_level` and `paths.logs_dir` only take effect at startup, so restart after changing them.
 
 ## Host list `env.toml`

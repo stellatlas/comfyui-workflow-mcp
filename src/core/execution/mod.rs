@@ -24,6 +24,12 @@ mod upload;
 #[cfg(test)]
 mod download_tests;
 
+pub(super) struct RunTiming {
+    pub(super) deadline: Instant,
+    pub(super) timeout: Duration,
+    pub(super) poll_interval: Duration,
+}
+
 /// Returns the directory and the files actually present there:
 /// drawn values stay in the artifacts, not in the response.
 pub(super) async fn execute(
@@ -31,12 +37,14 @@ pub(super) async fn execute(
     workflow: &Workflow,
     params: &Map<String, Json>,
     root: &Path,
-    timeout: Duration,
-    poll_interval: Duration,
+    timing: RunTiming,
     messages: &Messages,
 ) -> Result<RunOutput, RunFailure> {
-    let deadline = Instant::now() + timeout;
-
+    let RunTiming {
+        deadline,
+        timeout,
+        poll_interval,
+    } = timing;
     let overrides::Resolved {
         json: mut prompt,
         files,

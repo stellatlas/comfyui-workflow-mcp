@@ -92,6 +92,7 @@ pub(crate) struct ToolMessages {
     pub(crate) output_path_empty: String,
     pub(crate) output_path_not_absolute: String,
     pub(crate) timeout_must_be_positive: String,
+    pub(crate) timeout_too_large: String,
     pub(crate) missing_arg: String,
 }
 
