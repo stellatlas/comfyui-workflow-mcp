@@ -70,13 +70,29 @@ fn required_key_is_no_longer_accepted() {
 
 #[test]
 fn integer_range_must_fit_safe_integers() {
-    let err = parse_err(&param_toml(
-        "target = [\"3\", \"inputs\", \"seed\"]\ntype = \"integer\"\nrange = [0, 9223372036854775807]\n",
-    ));
-    assert!(
-        err.message.contains("safe-integer limit"),
-        "{}",
-        err.message
+    for range in [
+        "[-9223372036854775808, 0]",
+        "[0, 9223372036854775807]",
+        "[-9007199254740992, 0]",
+        "[0, 9007199254740992]",
+    ] {
+        let err = parse_err(&param_toml(&format!(
+            "target = [\"3\", \"inputs\", \"seed\"]\ntype = \"integer\"\nrange = {range}\n"
+        )));
+        assert!(
+            err.message.contains("safe-integer limit"),
+            "{range}: {}",
+            err.message
+        );
+    }
+
+    let manifest = parse(&param_toml(
+        "target = [\"3\", \"inputs\", \"seed\"]\ntype = \"integer\"\nrange = [-9007199254740991, 9007199254740991]\n",
+    ))
+    .unwrap();
+    assert_eq!(
+        manifest.params["p"].range,
+        Some((-9007199254740991.0, 9007199254740991.0))
     );
 
     let err = parse_err(&param_toml(

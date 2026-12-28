@@ -106,25 +106,7 @@ fn parse_range(
     let min = number_at(src, name, "range", &sp.get_ref()[0])?;
     let max = number_at(src, name, "range", &sp.get_ref()[1])?;
     if ty == ParamType::Integer {
-        for bound in [&sp.get_ref()[0], &sp.get_ref()[1]] {
-            let Some(n) = bound.get_ref().as_i64() else {
-                return Err(src.at(
-                    bound.span(),
-                    format!(
-                        "params.{name}.range on an integer parameter needs integer bounds (got {})",
-                        json_kind(bound.get_ref())
-                    ),
-                ));
-            };
-            if n.abs() > MAX_SAFE_INT {
-                return Err(src.at(
-                    bound.span(),
-                    format!(
-                        "params.{name}.range bound {n} exceeds the safe-integer limit {MAX_SAFE_INT}: MCP clients parse JSON numbers as f64, so larger values come back changed"
-                    ),
-                ));
-            }
-        }
+        check_integer_bounds(src, name, sp.get_ref())?;
     }
     if !matches!(
         min.partial_cmp(&max),
@@ -136,6 +118,33 @@ fn parse_range(
         ));
     }
     Ok(Some((min, max)))
+}
+
+fn check_integer_bounds(
+    src: &Source<'_>,
+    name: &str,
+    bounds: &[Spanned<Json>],
+) -> Result<(), LoadError> {
+    for bound in bounds {
+        let Some(n) = bound.get_ref().as_i64() else {
+            return Err(src.at(
+                bound.span(),
+                format!(
+                    "params.{name}.range on an integer parameter needs integer bounds (got {})",
+                    json_kind(bound.get_ref())
+                ),
+            ));
+        };
+        if !(-MAX_SAFE_INT..=MAX_SAFE_INT).contains(&n) {
+            return Err(src.at(
+                bound.span(),
+                format!(
+                    "params.{name}.range bound {n} exceeds the safe-integer limit {MAX_SAFE_INT}: MCP clients parse JSON numbers as f64, so larger values come back changed"
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn parse_values(
