@@ -168,3 +168,72 @@ fn invalid_base_url_fails_before_serving() {
         assert!(stderr.contains("host \"local\""), "stderr: {stderr}");
     }
 }
+
+#[test]
+fn broken_workflows_are_logged_once_across_reloads() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let root = dir.path().join("workflows");
+    let host_dir = root.join("local");
+    std::fs::create_dir_all(&host_dir).unwrap();
+    write_config_for(dir.path(), &root, "");
+    let write_broken = |name: &str| {
+        std::fs::write(host_dir.join(format!("{name}.json")), "{\n  \"a\": ,\n}").unwrap();
+        std::fs::write(
+            host_dir.join(format!("{name}.toml")),
+            "description = \"broken\"\n[params.prompt]\ntarget = [\"6\", \"inputs\", \"text\"]\ntype = \"string\"\n",
+        )
+        .unwrap();
+    };
+    write_broken("before");
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_comfyui-workflow-mcp"))
+        .env("HOME", dir.path())
+        .env("XDG_CONFIG_HOME", xdg_config_home(dir.path()))
+        .env("XDG_STATE_HOME", dir.path().join("state"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary should start");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+
+    let mut exchange = |request: &str| -> Json {
+        writeln!(stdin, "{request}").unwrap();
+        stdin.flush().unwrap();
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).expect("the response is JSON")
+    };
+
+    exchange(INIT);
+    let list = call(
+        2,
+        "list_workflows",
+        serde_json::json!({ "host_name": "local" }),
+    );
+    let before = exchange(&list);
+    let listed: Json = serde_json::from_str(text_of(&before)).unwrap();
+    assert!(listed["workflows"].as_array().unwrap().is_empty());
+
+    write_broken("after");
+    let added = exchange(&call(
+        3,
+        "list_workflows",
+        serde_json::json!({ "host_name": "local" }),
+    ));
+    let listed: Json = serde_json::from_str(text_of(&added)).unwrap();
+    assert!(listed["workflows"].as_array().unwrap().is_empty());
+    exchange(&call(
+        4,
+        "list_workflows",
+        serde_json::json!({ "host_name": "local" }),
+    ));
+
+    drop(stdin);
+    child.wait().unwrap();
+    let logs = std::fs::read_to_string(dir.path().join("logs/server.log")).unwrap();
+    assert_eq!(logs.matches("workflow skipped").count(), 2, "{logs}");
+    assert_eq!(logs.matches("before.json").count(), 1, "{logs}");
+    assert_eq!(logs.matches("after.json").count(), 1, "{logs}");
+}

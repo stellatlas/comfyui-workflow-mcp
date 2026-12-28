@@ -322,3 +322,24 @@ fn symlinked_files_are_included() {
         ["linked"]
     );
 }
+
+#[test]
+fn broken_log_reports_each_error_only_when_it_newly_appears() {
+    let a = LoadError::new("a.toml", "bad a");
+    let b = LoadError::new("b.toml", "bad b");
+    let mut log = BrokenLog::default();
+
+    assert_eq!(log.unseen(std::slice::from_ref(&a)), vec![&a]);
+    assert!(log.unseen(std::slice::from_ref(&a)).is_empty());
+
+    // A second error is new even while the first one persists, and duplicates warn once.
+    let errors = [a.clone(), b.clone(), b.clone()];
+    let next = log.unseen(&errors);
+    assert_eq!(next, vec![&b]);
+    assert!(log.unseen(&[a, b]).is_empty());
+
+    // Fixing the workflow clears it; breaking it again is worth another warning.
+    assert!(log.unseen(&[]).is_empty());
+    let again = [LoadError::new("a.toml", "bad a")];
+    assert_eq!(log.unseen(&again).len(), 1);
+}

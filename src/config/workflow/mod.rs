@@ -2,10 +2,12 @@
 //! a server may live for a whole session, so a workflow added minutes ago must work without a restart.
 //! A name is a file name, and a directory whose name is not a host in `env.toml` is reported, not ignored.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::Value as Json;
+use tracing::warn;
 
 use crate::config::error::LoadError;
 
@@ -74,6 +76,45 @@ impl Workflows {
     /// The pairs that failed to load: one author's typo must not take the server down.
     pub(crate) fn broken(&self) -> &[LoadError] {
         &self.broken
+    }
+}
+
+// A broken workflow is left out of the set and the others keep working:
+// one author's typo must not take down the server.
+// Reloads report only newly broken workflows,
+// so a lasting typo does not fill the log on every call.
+pub(crate) fn report_broken(workflows: &Workflows) {
+    static REPORTED: OnceLock<Mutex<BrokenLog>> = OnceLock::new();
+    let mut reported = REPORTED
+        .get_or_init(|| Mutex::new(BrokenLog::default()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    for error in reported.unseen(workflows.broken()) {
+        warn!("workflow skipped: {error}");
+    }
+}
+
+#[derive(Default)]
+struct BrokenLog {
+    reported: BTreeSet<String>,
+}
+
+impl BrokenLog {
+    fn unseen<'a>(&mut self, errors: &'a [LoadError]) -> Vec<&'a LoadError> {
+        let mut current = BTreeSet::new();
+        let mut unseen = Vec::new();
+        for error in errors {
+            let text = error.to_string();
+            if !current.insert(text.clone()) {
+                continue;
+            }
+            if !self.reported.contains(&text) {
+                unseen.push(error);
+            }
+        }
+        self.reported = current;
+        unseen
     }
 }
 

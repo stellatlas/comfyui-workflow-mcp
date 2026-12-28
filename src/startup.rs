@@ -5,13 +5,13 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use tracing::{Level, debug, enabled, error, info, warn};
+use tracing::{Level, debug, enabled, error, info};
 
 use crate::config;
 use crate::core::{Client, init_logging};
 
 pub(crate) async fn run() -> ExitCode {
-    let config = match config::load() {
+    let config = match config::load_unlogged() {
         Ok(config) => config,
         Err(err) => {
             // The logger needs `logs_dir`, so a configuration failure can only go to stderr.
@@ -66,13 +66,11 @@ pub(crate) async fn run() -> ExitCode {
 
 // A broken workflow is left out of the set and the others keep working:
 // one author's typo must not take down the server.
-// The reason goes to the log, next to the host it belongs to.
+// Startup reports the initial reasons; later reloads report only new ones.
 fn log_hosts(config: &config::Config) {
     let workflows = &config.workflows;
 
-    for err in workflows.broken() {
-        warn!("workflow skipped: {err}");
-    }
+    config::report_broken(workflows);
 
     for host in workflows.hosts() {
         info!("  host {}  {}", host.name, host.description);

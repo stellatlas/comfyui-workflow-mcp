@@ -23,7 +23,7 @@ pub(crate) use manifest::{
 };
 pub(crate) use messages::{Messages, builtin, fill};
 pub(crate) use setting::{Descriptions, LogLevel, Setting};
-pub(crate) use workflow::{Workflow, Workflows};
+pub(crate) use workflow::{Workflow, Workflows, report_broken};
 
 #[derive(Debug)]
 pub(crate) struct Config {
@@ -31,7 +31,16 @@ pub(crate) struct Config {
     pub(crate) workflows: Workflows,
 }
 
+/// Every tool call reloads and reports broken workflows that were not present on the previous call.
 pub(crate) fn load() -> Result<Config, String> {
+    let config = load_unlogged()?;
+    report_broken(&config.workflows);
+    Ok(config)
+}
+
+/// Startup must initialize logging before the first warning can reach a sink,
+/// so it loads silently and calls `report_broken` once the logger is ready.
+pub(crate) fn load_unlogged() -> Result<Config, String> {
     combine(setting::load()?)
 }
 
