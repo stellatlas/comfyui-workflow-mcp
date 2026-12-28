@@ -7,11 +7,11 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "comfyui-workflow-mcp";
-  version = "0.5.0";
+  version = "0.5.1";
 
   src = ../../..;
 
-  cargoHash = "sha256-msvX3LMdkGQ+HMPRs3lKUR3f2TjgoSORZVXmPRO2kWk=";
+  cargoHash = "sha256-tlp2WExhsZFf/4vc4+WDoruNOpGHU1l3vNAWSovHx8Q=";
 
   nativeBuildInputs = [
     pkg-config
