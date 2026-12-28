@@ -4,7 +4,7 @@
 # Must be one of trace/debug/info/warn/error
 log_level = "info"
 
-# ${VAR} is expanded, with ${VAR:-fallback} when the variable is unset.
+# ${VAR} is expanded, with ${VAR:-fallback} when the variable is unset or empty.
 # Relative paths in a user config resolve against the directory of the file that declares them.
 [paths]
 env_file = "${XDG_DATA_HOME:-~/.local/share}/comfyui-workflow-mcp/env.toml"

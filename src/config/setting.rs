@@ -197,7 +197,13 @@ fn expand_vars(raw: &str, vars: &dyn Fn(&str) -> Option<String>) -> Result<Strin
             Some((name, fallback)) => (name, Some(fallback)),
             None => (expr, None),
         };
-        match vars(name).or_else(|| fallback.map(str::to_string)) {
+        let value = vars(name);
+        let value = match value {
+            Some(value) if !value.is_empty() => Some(value),
+            // `:-` follows the shell and also falls back on an empty value.
+            value => fallback.map(str::to_string).or(value),
+        };
+        match value {
             Some(value) => out.push_str(&value),
             None => return Err(format!("undefined variable {name} in {raw:?}")),
         }

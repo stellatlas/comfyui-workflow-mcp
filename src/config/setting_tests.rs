@@ -173,6 +173,25 @@ fn variable_default_is_used_when_unset() {
 }
 
 #[test]
+fn variable_default_is_used_when_empty() {
+    let home = TempDir::new().unwrap();
+    let file = write_config(
+        home.path(),
+        "[paths]\noutput_dir = \"${A_VAR:-fallback}\"\n",
+    );
+    let vars = |name: &str| match name {
+        "A_VAR" => Some(String::new()),
+        _ => None,
+    };
+    let config = load_with(&file, home.path(), &vars).unwrap();
+
+    assert_eq!(
+        config.paths.output_dir,
+        file.parent().unwrap().join("fallback")
+    );
+}
+
+#[test]
 fn variable_wins_over_its_default() {
     let home = TempDir::new().unwrap();
     let file = write_config(
