@@ -6,21 +6,25 @@ use super::*;
 use crate::config::error::LoadError;
 
 impl Manifest {
-    /// Every problem is collected so one round reports them all;
-    /// the spans are gone here, so these errors carry the file but no line.
+    /// Every problem is collected so one round reports them all,
+    /// and each error points at the field that needs editing.
     pub(in crate::config) fn validate(
         &self,
         json: &Json,
         path: &Path,
     ) -> Result<(), Vec<LoadError>> {
-        let at = LoadError::at_file(path);
         let mut errors = Vec::new();
 
         for (name, param) in &self.params {
+            let lines = self
+                .lines
+                .params
+                .get(name)
+                .expect("parsed parameters carry their source lines");
             let pointer = param.pointer();
             let Some(value) = json.pointer(&pointer) else {
                 errors.push(LoadError::new(
-                    at.clone(),
+                    LoadError::at_line(path, lines.target),
                     format!("params.{name}.target={pointer} does not exist in the workflow JSON"),
                 ));
                 continue;
@@ -34,7 +38,7 @@ impl Manifest {
                     _ => unreachable!("is_leaf_scalar excludes number/string/bool"),
                 };
                 errors.push(LoadError::new(
-                    at.clone(),
+                    LoadError::at_line(path, lines.target),
                     format!("params.{name}.target={pointer} points to {what}; it must point to a leaf scalar"),
                 ));
                 continue;
@@ -42,7 +46,7 @@ impl Manifest {
 
             if !param.ty.accepts(value) {
                 errors.push(LoadError::new(
-                    at.clone(),
+                    LoadError::at_line(path, lines.ty),
                     format!(
                         "params.{name}.type = {} but {pointer} is {} in the workflow JSON; they are incompatible",
                         param.ty.as_str(),
@@ -53,13 +57,22 @@ impl Manifest {
         }
 
         for (name, param) in &self.params {
-            for hook in &param.hooks {
-                let paths = hook.remove.iter().chain(hook.set.iter().map(|s| &s.target));
-                for path in paths {
-                    let pointer = pointer(path);
+            let lines = self
+                .lines
+                .params
+                .get(name)
+                .expect("parsed parameters carry their source lines");
+            for (hook, hook_lines) in param.hooks.iter().zip(&lines.hooks) {
+                let paths = hook
+                    .remove
+                    .iter()
+                    .zip(&hook_lines.remove)
+                    .chain(hook.set.iter().map(|s| &s.target).zip(&hook_lines.set));
+                for (declared, &line) in paths {
+                    let pointer = pointer(declared);
                     if json.pointer(&pointer).is_none() {
                         errors.push(LoadError::new(
-                            at.clone(),
+                            LoadError::at_line(path, line),
                             format!(
                                 "params.{name}.hook target={pointer} does not exist in the workflow JSON"
                             ),
@@ -160,7 +173,7 @@ mod tests {
             "{}",
             errors[0].message
         );
-        assert_eq!(errors[0].at, PATH);
+        assert_eq!(errors[0].at, "workflow.toml:4");
 
         let m = parse(&param_toml(
             "target = [\"4\", \"inputs\", \"model\"]\ntype = \"string\"\n",
@@ -206,6 +219,7 @@ mod tests {
             "{}",
             errors[0].message
         );
+        assert_eq!(errors[0].at, "workflow.toml:5");
 
         let m = parse(&param_toml(
             "target = [\"3\", \"inputs\", \"seed\"]\ntype = \"float\"\n",
@@ -224,6 +238,8 @@ mod tests {
         let m = parse(&text).unwrap();
         let errors = m.validate(&validate_json(), path()).unwrap_err();
         assert_eq!(errors.len(), 2, "{errors:?}");
+        let at: Vec<_> = errors.iter().map(|error| error.at.as_str()).collect();
+        assert_eq!(at, ["workflow.toml:8", "workflow.toml:4"]);
     }
 
     #[test]
@@ -238,5 +254,21 @@ mod tests {
             "{}",
             errors[0].message
         );
+        assert_eq!(errors[0].at, "workflow.toml:9");
+    }
+
+    #[test]
+    fn a_hook_set_path_must_exist_in_the_json() {
+        let m = parse(&param_toml(
+            "target = [\"3\", \"inputs\", \"steps\"]\ntype = \"integer\"\ndefault = 1\n[[params.p.hook]]\nwhen = \"default\"\nset = [{ target = [\"3\", \"inputs\", \"nope\"], value = 1 }]\n",
+        ))
+        .unwrap();
+        let errors = m.validate(&validate_json(), path()).unwrap_err();
+        assert!(
+            errors[0].message.contains("hook target=/3/inputs/nope"),
+            "{}",
+            errors[0].message
+        );
+        assert_eq!(errors[0].at, "workflow.toml:9");
     }
 }

@@ -261,6 +261,7 @@ fn a_hook_may_not_touch_a_parameter_target() {
         "{}",
         err.message
     );
+    assert_eq!(err.at, "workflow.toml:10");
 }
 
 #[test]
@@ -273,4 +274,5 @@ fn a_hook_set_may_not_live_inside_its_remove() {
         "{}",
         err.message
     );
+    assert_eq!(err.at, "workflow.toml:10");
 }

@@ -24,15 +24,19 @@ impl Manifest {
         }
 
         let mut params = BTreeMap::new();
+        let mut lines = SourceLines::default();
         for (name, raw_param) in &raw.params {
-            params.insert(name.clone(), parse_param(&src, name, raw_param)?);
+            let (param, param_lines) = parse_param(&src, name, raw_param)?;
+            params.insert(name.clone(), param);
+            lines.params.insert(name.clone(), param_lines);
         }
 
-        validate_hook_targets(&params, src.path)?;
+        validate_hook_targets(&params, &lines, src.path)?;
 
         Ok(Self {
             description: raw.description.get_ref().clone(),
             params,
+            lines,
         })
     }
 }
@@ -54,7 +58,7 @@ impl<'a> Source<'a> {
         Self { path, starts }
     }
 
-    fn line(&self, offset: usize) -> usize {
+    pub(super) fn line(&self, offset: usize) -> usize {
         match self.starts.binary_search(&offset) {
             Ok(i) => i + 1,
             Err(i) => i,
@@ -72,6 +76,24 @@ impl<'a> Source<'a> {
             message,
         )
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct SourceLines {
+    pub(super) params: BTreeMap<String, ParamLines>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct ParamLines {
+    pub(super) target: usize,
+    pub(super) ty: usize,
+    pub(super) hooks: Vec<HookLines>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct HookLines {
+    pub(super) remove: Vec<usize>,
+    pub(super) set: Vec<usize>,
 }
 
 #[derive(Debug, Deserialize)]

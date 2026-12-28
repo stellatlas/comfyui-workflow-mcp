@@ -13,6 +13,8 @@ mod param;
 mod parse;
 mod validate;
 
+use parse::SourceLines;
+
 #[cfg(test)]
 mod parse_tests;
 
@@ -165,6 +167,19 @@ pub(crate) fn pointer(path: &[String]) -> String {
 pub(crate) struct Manifest {
     pub(crate) description: String,
     pub(crate) params: BTreeMap<String, Param>,
+    /// Source lines for checks that run later against the workflow JSON.
+    lines: SourceLines,
+}
+
+impl Manifest {
+    #[cfg(test)]
+    pub(crate) fn for_test(description: String, params: BTreeMap<String, Param>) -> Self {
+        Self {
+            description,
+            params,
+            lines: SourceLines::default(),
+        }
+    }
 }
 
 // A target must be a writable leaf:

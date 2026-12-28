@@ -16,13 +16,13 @@ fn param(target: &[&str], ty: ParamType) -> Param {
 }
 
 fn manifest(params: &[(&str, Param)]) -> Manifest {
-    Manifest {
-        description: "demo".to_string(),
-        params: params
+    Manifest::for_test(
+        "demo".to_string(),
+        params
             .iter()
             .map(|(name, param)| (name.to_string(), param.clone()))
             .collect(),
-    }
+    )
 }
 
 fn json() -> Json {

@@ -2,7 +2,7 @@ use serde_json::Value as Json;
 use toml::Spanned;
 
 use super::hooks::parse_hooks;
-use super::parse::{RawParam, Source, path_segments};
+use super::parse::{ParamLines, RawParam, Source, path_segments};
 use super::{MAX_SAFE_INT, Param, ParamType, RANDOM, is_integer, json_kind};
 use crate::config::error::LoadError;
 
@@ -10,8 +10,10 @@ pub(super) fn parse_param(
     src: &Source<'_>,
     name: &str,
     raw: &Spanned<RawParam>,
-) -> Result<Param, LoadError> {
+) -> Result<(Param, ParamLines), LoadError> {
     let raw = raw.get_ref();
+    let target_line = src.line(raw.target.span().start);
+    let type_line = src.line(raw.ty.span().start);
     let ty = ParamType::parse(raw.ty.get_ref()).ok_or_else(|| {
         src.at(
             raw.ty.span(),
@@ -59,18 +61,25 @@ pub(super) fn parse_param(
         ));
     }
 
-    let hooks = parse_hooks(src, name, &raw.hook)?;
+    let (hooks, hook_lines) = parse_hooks(src, name, &raw.hook)?;
 
-    Ok(Param {
-        target,
-        ty,
-        default,
-        random,
-        range,
-        values,
-        description: raw.description.as_ref().map(|d| d.get_ref().clone()),
-        hooks,
-    })
+    Ok((
+        Param {
+            target,
+            ty,
+            default,
+            random,
+            range,
+            values,
+            description: raw.description.as_ref().map(|d| d.get_ref().clone()),
+            hooks,
+        },
+        ParamLines {
+            target: target_line,
+            ty: type_line,
+            hooks: hook_lines,
+        },
+    ))
 }
 
 fn parse_range(
