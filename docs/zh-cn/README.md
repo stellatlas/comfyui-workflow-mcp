@@ -24,29 +24,46 @@
 - **对人类和 agent 都友好**：工具职责单一，结果结构清楚；`run` 返回 `output_dir`、实际存在的 `files` 和 `errors`，没有内容的字段会省略，不会把没下载成功的文件列出来。
 - **网络操作可控**：一次运行从上传、提交、轮询到下载共用一个总超时；上传、轮询、下载等阶段会对可重试的传输/HTTP 瞬时错误最多尝试 4 次（提交阶段及已解析为 JSON 错误体的响应不重试）；ComfyUI 返回的错误内容会尽量保留（JSON 错误会格式化展示，非 JSON HTTP 响应最多保留 500 字节），方便定位。
 - **支持复用参数**：可以用 `recipe_file` 传入一个 JSON 模板，也可以直接复用上次运行生成的 `recipe.json`，只改动需要变化的参数；合并后仍会按工作流要求校验。
-- **日志清楚，方便排障**：stdout 只输出 MCP 协议消息，日志同时写到 stderr 和 `<logs_dir>/server.log`；配置或工作流写错时会带文件名和行号；支持 Nix flake 与 Home Manager。
+- **日志清楚，方便排障**：stdout 只输出 MCP 协议消息，日志同时写到 stderr 和 `<logs_dir>/server.log`；配置或工作流写错时会带文件名和行号。
+
+## ComfyUI 服务端要求
+
+本 MCP 服务器通过 ComfyUI 的 HTTP API 与其交互。
+
+- **工作流执行**（文件上传、提交任务、轮询历史、下载输出）：要求 **ComfyUI v0.0.1 或更高版本**。所需接口和字段（`/upload/image`、返回 `prompt_id` 与 `node_errors` 的 `/prompt`、带 `status` 和 `outputs` 的 `/history/{prompt_id}`、`/view`）在 v0.0.1 中已存在，并在 v0.50.0 中仍然可用；更早的未版本化快照不在支持范围内。
+- **工作流探索**（`/object_info`、`/queue`、`/history`）：同样以 v0.0.1 为最低版本。
+- **通过 `GET /system_stats` 读取 ComfyUI 版本**：`system.comfyui_version` 从 **ComfyUI v0.2.0** 起提供；v0.0.1–v0.1.3 的 `/system_stats` 仍可用于连通性检查，但不包含版本字段。
+- 已核对 ComfyUI v0.0.1 与 v0.50.0 的源码和 API 行为。工作流使用 ComfyUI API 格式的 JSON（可在网页端通过「导出（API）」获取），其中引用的自定义节点需安装在该 ComfyUI 主机上。
 
 ## 安装
 
-目前仅支持 Nix 环境（通过 Nix flake 安装，或使用 Home Manager 模块），暂不提供其他安装方式。
+目前仅支持 Nix 环境（通过 NUR 或 Nix flake + Home Manager 安装），暂不提供其他安装方式。当前支持 `x86_64-linux`、`aarch64-linux` 和 `aarch64-darwin`。
 
-### Nix flake（Home Manager）
+### NUR（Home Manager，推荐）
 
-项目提供 `packages`、`apps`、`overlays.default` 和 `homeModules.default`。先在 flake 的 `inputs` 中引入 `comfyui-workflow-mcp`：
+包和 Home Manager 模块发布在 NUR 的 `knightfemale/nur-packages` 仓库中。先在 flake 的 `inputs` 中引入 NUR：
 
 ```nix
 inputs = {
-  comfyui-workflow-mcp.url = "github:Silicon-AI-Garden-Ecosystem/comfyui-workflow-mcp";
+  nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  nur = {
+    url = "github:nix-community/NUR";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 };
 ```
 
-然后在 Home Manager 模块里启用：
+然后在 Home Manager 配置中导入模块并应用仓库 overlay：
 
 ```nix
 {
-  imports = [ inputs.comfyui-workflow-mcp.homeModules.default ];
+  imports = [
+    inputs.nur.repos.knightfemale.modules.homeManager.comfyui-workflow-mcp
+  ];
 
-  nixpkgs.overlays = [ inputs.comfyui-workflow-mcp.overlays.default ];
+  nixpkgs.overlays = [
+    inputs.nur.repos.knightfemale.overlays.default
+  ];
 
   programs.comfyui-workflow-mcp = {
     enable = true;
@@ -64,13 +81,42 @@ inputs = {
 }
 ```
 
+### Nix flake（Home Manager）
+
+项目提供 `packages`、`apps`、`overlays.default` 和 `homeModules.default`。先在 flake 的 `inputs` 中引入 `comfyui-workflow-mcp`：
+
+```nix
+inputs = {
+  comfyui-workflow-mcp.url = "github:stellatlas/comfyui-workflow-mcp";
+};
+```
+
+然后在 Home Manager 模块里启用：
+
+```nix
+{
+  imports = [
+    inputs.comfyui-workflow-mcp.homeModules.default
+  ];
+
+  nixpkgs.overlays = [
+    inputs.comfyui-workflow-mcp.overlays.default
+  ];
+
+  programs.comfyui-workflow-mcp = {
+    enable = true;
+    settings = {
+      # ...
+    };
+  };
+}
+```
+
 说明：
 
-- 模块默认从 `pkgs` 读取 `comfyui-workflow-mcp`；如果当前 `pkgs` 没有应用本项目 overlay，需要像上面的示例那样设置 `nixpkgs.overlays = [ inputs.comfyui-workflow-mcp.overlays.default ]`，或者不引入 overlay，直接指定
-  `programs.comfyui-workflow-mcp.package = inputs.comfyui-workflow-mcp.packages.<system>.default;`（`<system>` 需替换为当前系统，如 `x86_64-linux`）。使用 standalone Home Manager 时，也可以通过 `pkgs = import nixpkgs { overlays = [ ... ]; }` 引入 overlay。
+- 模块从 `pkgs` 读取 `comfyui-workflow-mcp`；如果通过 NixOS 模块使用 Home Manager 且启用了 `home-manager.useGlobalPkgs = true`，请把 `nixpkgs.overlays` 放到宿主配置中。
 - `settings` 会写入 `$XDG_CONFIG_HOME/comfyui-workflow-mcp/config.toml`；`settings = {}` 时不会生成该文件，服务器直接使用内置默认值。
-- 启用后，`comfyui-workflow-mcp` 会出现在 Home Manager profile 的 `bin/` 目录中。
-- 也可以用 `nix run github:Silicon-AI-Garden-Ecosystem/comfyui-workflow-mcp` 启动服务器；它通过 stdio 与 MCP 客户端通信，直接在终端运行只会等待协议输入，需要配置到 MCP 客户端中使用。目前支持 `x86_64-linux`、`aarch64-linux` 和 `aarch64-darwin`。
+- 也可以用 `nix run github:stellatlas/comfyui-workflow-mcp` 启动服务器；它通过 stdio 与 MCP 客户端通信，直接在终端运行只会等待协议输入，需要配置到 MCP 客户端中使用。
 
 ### 配置 MCP 客户端
 
@@ -103,7 +149,7 @@ inputs = {
 可以使用 `skills` CLI 安装（`-g` 表示安装到用户级，供所有项目使用）：
 
 ```bash
-npx skills add -g Silicon-AI-Garden-Ecosystem/comfyui-workflow-mcp
+npx skills add -g stellatlas/comfyui-workflow-mcp
 ```
 
 也可以将 `.agents/skills/comfyui-workflow-mcp` 复制或链接到 agent 的 skills 目录。

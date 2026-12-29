@@ -25,8 +25,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   meta = {
     description = "A ComfyUI workflow MCP friendly to both humans and agents";
-    homepage = "https://github.com/Silicon-AI-Garden-Ecosystem/comfyui-workflow-mcp";
-    changelog = "https://github.com/Silicon-AI-Garden-Ecosystem/comfyui-workflow-mcp/releases/tag/v${finalAttrs.version}";
+    homepage = "https://github.com/stellatlas/comfyui-workflow-mcp";
+    changelog = "https://github.com/stellatlas/comfyui-workflow-mcp/releases/tag/v${finalAttrs.version}";
     license = lib.licenses.mit;
     maintainers = with lib.maintainers; [ knightfemale ];
     mainProgram = "comfyui-workflow-mcp";

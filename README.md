@@ -24,29 +24,46 @@
 - **Friendly to both humans and agents**: Tools have focused responsibilities and clear result structures; `run` returns `output_dir`, the files actually present in `files`, and `errors`, omitting empty fields and never listing files that failed to download.
 - **Controllable network operations**: Each run shares one overall timeout from upload through polling and download. Upload, polling, and download stages retry retryable transient transport/HTTP errors up to 4 attempts; submission and responses already parsed into a JSON error body are not retried. ComfyUI error content is preserved as much as possible (JSON errors are formatted, while non-JSON HTTP responses are capped at 500 bytes) for easier diagnosis.
 - **Parameter reuse**: Pass a JSON template via `recipe_file`, or reuse a previous run's `recipe.json` and change only the necessary parameters; merged values are still validated against the workflow.
-- **Clear logs for troubleshooting**: stdout carries only MCP protocol messages, while logs are written to both stderr and `<logs_dir>/server.log`; configuration or workflow errors include filenames and line numbers. Nix flake and Home Manager are supported.
+- **Clear logs for troubleshooting**: stdout carries only MCP protocol messages, while logs are written to both stderr and `<logs_dir>/server.log`; configuration or workflow errors include filenames and line numbers.
+
+## ComfyUI server requirements
+
+This MCP server talks to ComfyUI through its HTTP API.
+
+- **Workflow execution** (file upload, prompt submission, history polling, and output download): requires **ComfyUI v0.0.1 or later**. The endpoints and fields it relies on (`/upload/image`, `/prompt` with `prompt_id` and `node_errors`, `/history/{prompt_id}` with `status` and `outputs`, and `/view`) are present in v0.0.1 and remain available in v0.50.0; older unversioned snapshots are not covered.
+- **Workflow exploration** (`/object_info`, `/queue`, `/history`): available from the same v0.0.1 baseline.
+- **Reading the ComfyUI version from `GET /system_stats`**: `system.comfyui_version` is available from **ComfyUI v0.2.0** onward; v0.0.1–v0.1.3 still support `/system_stats` for connectivity checks but omit the version field.
+- Checked against ComfyUI v0.0.1 and v0.50.0 source and API behavior. Workflows use ComfyUI API-format JSON (available from the web UI via **Export (API)**), and any custom nodes they reference must be installed on the ComfyUI host.
 
 ## Installation
 
-Currently, only Nix environments are supported (installed via a Nix flake or the Home Manager module); no other installation method is provided yet.
+Currently, only Nix environments are supported (via NUR or a Nix flake with Home Manager); no other installation method is provided yet. Supported systems are currently `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`.
 
-### Nix flake (Home Manager)
+### NUR (Home Manager, recommended)
 
-The project provides `packages`, `apps`, `overlays.default`, and `homeModules.default`. First add the `comfyui-workflow-mcp` input to your flake's `inputs`:
+The package and Home Manager module are published in NUR under `knightfemale/nur-packages`. First add NUR to your flake inputs:
 
 ```nix
 inputs = {
-  comfyui-workflow-mcp.url = "github:Silicon-AI-Garden-Ecosystem/comfyui-workflow-mcp";
+  nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  nur = {
+    url = "github:nix-community/NUR";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 };
 ```
 
-Then enable it in your Home Manager module:
+Then import the module and apply the repository overlay in your Home Manager configuration:
 
 ```nix
 {
-  imports = [ inputs.comfyui-workflow-mcp.homeModules.default ];
+  imports = [
+    inputs.nur.repos.knightfemale.modules.homeManager.comfyui-workflow-mcp
+  ];
 
-  nixpkgs.overlays = [ inputs.comfyui-workflow-mcp.overlays.default ];
+  nixpkgs.overlays = [
+    inputs.nur.repos.knightfemale.overlays.default
+  ];
 
   programs.comfyui-workflow-mcp = {
     enable = true;
@@ -64,13 +81,42 @@ Then enable it in your Home Manager module:
 }
 ```
 
+### Nix flake (Home Manager)
+
+The project provides `packages`, `apps`, `overlays.default`, and `homeModules.default`. First add the `comfyui-workflow-mcp` input to your flake's `inputs`:
+
+```nix
+inputs = {
+  comfyui-workflow-mcp.url = "github:stellatlas/comfyui-workflow-mcp";
+};
+```
+
+Then enable it in your Home Manager module:
+
+```nix
+{
+  imports = [
+    inputs.comfyui-workflow-mcp.homeModules.default
+  ];
+
+  nixpkgs.overlays = [
+    inputs.comfyui-workflow-mcp.overlays.default
+  ];
+
+  programs.comfyui-workflow-mcp = {
+    enable = true;
+    settings = {
+      # ...
+    };
+  };
+}
+```
+
 Notes:
 
-- The module reads `comfyui-workflow-mcp` from `pkgs` by default. If the current `pkgs` does not apply this project's overlay, either set `nixpkgs.overlays = [ inputs.comfyui-workflow-mcp.overlays.default ]` as in the example above, or skip the overlay and set
-  `programs.comfyui-workflow-mcp.package = inputs.comfyui-workflow-mcp.packages.<system>.default;` directly (`<system>` must be replaced with the current system, such as `x86_64-linux`). With standalone Home Manager, you can also apply the overlay via `pkgs = import nixpkgs { overlays = [ ... ]; }`.
+- The module reads `comfyui-workflow-mcp` from `pkgs`; if you use Home Manager as a NixOS module with `home-manager.useGlobalPkgs = true`, apply `nixpkgs.overlays` in the host configuration instead.
 - `settings` is written to `$XDG_CONFIG_HOME/comfyui-workflow-mcp/config.toml`; when `settings = {}`, the file is not created and the server uses built-in defaults directly.
-- Once enabled, `comfyui-workflow-mcp` appears in the `bin/` directory of the Home Manager profile.
-- You can also start the server with `nix run github:Silicon-AI-Garden-Ecosystem/comfyui-workflow-mcp`; it communicates with MCP clients over stdio, so running it directly in a terminal only waits for protocol input and it should be configured in an MCP client. Supported systems are currently `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`.
+- You can also start the server with `nix run github:stellatlas/comfyui-workflow-mcp`; it communicates with MCP clients over stdio, so running it directly in a terminal only waits for protocol input and it should be configured in an MCP client.
 
 ### Configuring an MCP client
 
@@ -103,7 +149,7 @@ The project includes a [comfyui-workflow-mcp skill](.agents/skills/comfyui-workf
 You can install it with the `skills` CLI (`-g` installs it at the user level for all projects):
 
 ```bash
-npx skills add -g Silicon-AI-Garden-Ecosystem/comfyui-workflow-mcp
+npx skills add -g stellatlas/comfyui-workflow-mcp
 ```
 
 You can also copy or link `.agents/skills/comfyui-workflow-mcp` into your agent's skills directory.
