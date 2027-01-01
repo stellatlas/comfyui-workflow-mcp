@@ -1,40 +1,11 @@
-[package]
-name = "comfyui-workflow-mcp"
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
 version = "0.5.1"
 edition = "2024"
 license = "MIT"
-
-[[bin]]
-name = "comfyui-workflow-mcp"
-path = "src/main.rs"
-
-[dependencies]
-# aws-lc-rs is already in the tree as rustls's crypto backend,
-# so this adds no build step; a separate hashing crate would.
-aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
-bytes = "1"
-reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "query", "rustls-no-provider"] }
-# MCP protocol.
-# rmcp's `server` feature already turns on `schemars`, and rmcp 3.7 pins schemars ^1:
-# never depend on schemars directly,
-# a second line with 0.8 would give us two JsonSchema traits.
-rmcp = { version = "3.7", default-features = false, features = ["macros", "server", "transport-io"] }
-# Only to give reqwest's rustls a crypto backend:
-# aws-lc-rs supports post-quantum key exchange; non-FIPS builds need no cmake/perl.
-rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
-serde = { version = "1", features = ["derive"] }
-# Never enable preserve_order:
-# parameter overrides rely on the stable order of BTreeMap.
-serde_json = "1"
-tokio = { version = "1", features = ["fs", "io-util", "rt-multi-thread", "time"] }
-# `display` is off: we parse and merge TOML, we never format it.
-toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
-url = "2"
-
-[dev-dependencies]
-tempfile = "3"
 
 [profile.dev]
 opt-level = 1

@@ -16,17 +16,23 @@ format:
     cargo fmt
     dprint fmt
 
-install *args:
-    cargo fetch -- {{ args }}
-
 run-dev *args:
-    cargo run -- {{ args }}
+    just run-dev-comfyui-workflow-mcp -- {{ args }}
+
+run-dev-comfyui-workflow-mcp *args:
+    cargo run -p comfyui-workflow-mcp -- {{ args }}
 
 run-nix *args:
+    just run-nix-comfyui-workflow-mcp -- {{ args }}
+
+run-nix-comfyui-workflow-mcp *args:
     rom run .#default -- {{ args }}
 
 run-release *args:
-    cargo run --release -- {{ args }}
+    cargo run --release -p comfyui-workflow-mcp -- {{ args }}
+
+run-release-comfyui-workflow-mcp *args:
+    just run-release-comfyui-workflow-mcp -- {{ args }}
 
 show:
     nix flake show

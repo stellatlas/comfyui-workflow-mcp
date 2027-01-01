@@ -91,22 +91,60 @@ dependencies = [
 ]
 
 [[package]]
-name = "comfyui-workflow-mcp"
+name = "comfyui-workflow-comfy"
+version = "0.5.1"
+dependencies = [
+ "bytes",
+ "comfyui-workflow-config",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "comfyui-workflow-config"
+version = "0.5.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "comfyui-workflow-core"
 version = "0.5.1"
 dependencies = [
  "aws-lc-rs",
  "bytes",
- "reqwest",
- "rmcp",
- "rustls",
+ "comfyui-workflow-comfy",
+ "comfyui-workflow-config",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
- "toml",
+ "tracing",
+]
+
+[[package]]
+name = "comfyui-workflow-mcp"
+version = "0.5.1"
+dependencies = [
+ "comfyui-workflow-comfy",
+ "comfyui-workflow-config",
+ "comfyui-workflow-core",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
  "tracing",
  "tracing-subscriber",
- "url",
 ]
 
 [[package]]

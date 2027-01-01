@@ -1,0 +1,21 @@
+[package]
+name = "comfyui-workflow-comfy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+test-support = []
+
+[dependencies]
+bytes = "1"
+comfyui-workflow-config = { path = "../comfyui-workflow-config" }
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "query", "rustls-no-provider"] }
+# Only to give reqwest's rustls a crypto backend:
+# aws-lc-rs supports post-quantum key exchange; non-FIPS builds need no cmake/perl.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "time"] }
+tracing = "0.1"
+url = "2"

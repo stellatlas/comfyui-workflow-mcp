@@ -1,0 +1,28 @@
+[package]
+name = "comfyui-workflow-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "comfyui-workflow-mcp"
+path = "src/main.rs"
+
+[dependencies]
+comfyui-workflow-comfy = { path = "../comfyui-workflow-comfy" }
+comfyui-workflow-config = { path = "../comfyui-workflow-config" }
+comfyui-workflow-core = { path = "../comfyui-workflow-core" }
+# MCP protocol.
+# rmcp's `server` feature already turns on `schemars`, and rmcp 3.7 pins schemars ^1:
+# never depend on schemars directly,
+# a second line with 0.8 would give us two JsonSchema traits.
+rmcp = { version = "3.7", default-features = false, features = ["macros", "server", "transport-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "io-util", "rt-multi-thread", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+
+[dev-dependencies]
+tempfile = "3"

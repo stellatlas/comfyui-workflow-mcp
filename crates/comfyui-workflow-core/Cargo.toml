@@ -1,0 +1,24 @@
+[package]
+name = "comfyui-workflow-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# aws-lc-rs is already in the tree as rustls's crypto backend,
+# so this adds no build step; a separate hashing crate would.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+bytes = "1"
+comfyui-workflow-comfy = { path = "../comfyui-workflow-comfy" }
+comfyui-workflow-config = { path = "../comfyui-workflow-config" }
+serde = { version = "1", features = ["derive"] }
+# Never enable preserve_order:
+# parameter overrides rely on the stable order of BTreeMap.
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+comfyui-workflow-comfy = { path = "../comfyui-workflow-comfy", features = ["test-support"] }
+tempfile = "3"

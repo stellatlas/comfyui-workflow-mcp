@@ -11,7 +11,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   src = ../../..;
 
-  cargoHash = "sha256-tlp2WExhsZFf/4vc4+WDoruNOpGHU1l3vNAWSovHx8Q=";
+  cargoHash = "sha256-cfNEuVj9TfQ2TEolZvsiYbqAQXL16d66w6Cv/wT0ues=";
 
   nativeBuildInputs = [
     pkg-config
@@ -20,6 +20,13 @@ rustPlatform.buildRustPackage (finalAttrs: {
   buildInputs = [
     aws-lc
   ];
+
+  cargoBuildFlags = [
+    "-p"
+    "comfyui-workflow-mcp"
+  ];
+
+  cargoTestFlags = finalAttrs.cargoBuildFlags;
 
   doCheck = true;
 
