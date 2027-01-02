@@ -120,39 +120,39 @@ fn run_schema_and_early_rejections() {
 
     let response = session.responses.iter().find(|r| r["id"] == 3).unwrap();
     assert_eq!(response["result"]["isError"], true);
-    assert!(
-        text_of(response).contains("must be absolute"),
-        "{}",
-        text_of(response)
-    );
+    let errors = errors_of(response);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("must be absolute"), "{errors:?}");
     assert_eq!(
-        response["result"]["structuredContent"],
-        serde_json::json!({ "errors": [text_of(response)] })
+        body_of_response(response),
+        serde_json::json!({ "errors": errors })
     );
 
     // Zero would mean "time out immediately", which is never what the caller wants.
     let response = session.responses.iter().find(|r| r["id"] == 4).unwrap();
     assert_eq!(response["result"]["isError"], true);
+    let errors = errors_of(response);
+    assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        text_of(response).contains("timeout_seconds must be greater than 0"),
-        "{}",
-        text_of(response)
+        errors[0].contains("timeout_seconds must be greater than 0"),
+        "{errors:?}"
     );
     assert_eq!(
-        response["result"]["structuredContent"],
-        serde_json::json!({ "errors": [text_of(response)] })
+        body_of_response(response),
+        serde_json::json!({ "errors": errors })
     );
 
     let response = session.responses.iter().find(|r| r["id"] == 5).unwrap();
     assert_eq!(response["result"]["isError"], true);
+    let errors = errors_of(response);
+    assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        text_of(response).contains("timeout_seconds is too large"),
-        "{}",
-        text_of(response)
+        errors[0].contains("timeout_seconds is too large"),
+        "{errors:?}"
     );
     assert_eq!(
-        response["result"]["structuredContent"],
-        serde_json::json!({ "errors": [text_of(response)] })
+        body_of_response(response),
+        serde_json::json!({ "errors": errors })
     );
 }
 
@@ -179,18 +179,16 @@ fn error_text_comes_from_the_config() {
 
     let run = session.responses.iter().find(|r| r["id"] == 3).unwrap();
     assert_eq!(run["result"]["isError"], true);
-    assert!(
-        text_of(run).starts_with("MISSING: prompt"),
-        "unexpected text: {}",
-        text_of(run)
-    );
+    let errors = errors_of(run);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("MISSING: prompt"), "{errors:?}");
     assert_eq!(
-        run["result"]["structuredContent"],
-        serde_json::json!({ "errors": [text_of(run)] })
+        body_of_response(run),
+        serde_json::json!({ "errors": errors })
     );
 
     let list = session.responses.iter().find(|r| r["id"] == 4).unwrap();
-    assert_eq!(text_of(list), "UNKNOWN HOST nope");
+    assert_eq!(errors_of(list), vec!["UNKNOWN HOST nope".to_string()]);
 }
 
 #[test]
@@ -221,9 +219,8 @@ fn run_returns_structured_outputs() {
     let response = session.responses.iter().find(|r| r["id"] == 3).unwrap();
 
     assert_eq!(response["result"]["isError"], false);
-    let structured = &response["result"]["structuredContent"];
+    let structured = body_of_response(response);
     let output_dir = structured["output_dir"].as_str().unwrap();
-    assert_eq!(text_of(response), output_dir);
     assert_eq!(
         structured["files"],
         serde_json::json!(["recipe.json", "workflow.json", "0.png"])
@@ -274,7 +271,7 @@ fn run_accepts_base_url_with_trailing_slash() {
     let response = session.responses.iter().find(|r| r["id"] == 3).unwrap();
 
     assert_eq!(response["result"]["isError"], false);
-    let structured = &response["result"]["structuredContent"];
+    let structured = body_of_response(response);
     assert_eq!(
         structured["files"],
         serde_json::json!(["recipe.json", "workflow.json", "0.png"])
@@ -311,7 +308,7 @@ fn partial_download_failure_returns_structured_files_and_error_text() {
     let response = session.responses.iter().find(|r| r["id"] == 3).unwrap();
 
     assert_eq!(response["result"]["isError"], true);
-    let structured = &response["result"]["structuredContent"];
+    let structured = body_of_response(response);
     let output_dir = structured["output_dir"].as_str().unwrap();
     assert_eq!(
         structured["files"],
@@ -321,28 +318,24 @@ fn partial_download_failure_returns_structured_files_and_error_text() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     let error = errors[0].as_str().unwrap();
     assert!(!error.is_empty());
+    assert!(error.contains(output_dir), "{error}");
     assert!(error.contains("1.png"), "{error}");
+    assert!(error.contains("no such output file"), "{error}");
 
     let path = std::path::Path::new(output_dir);
     assert!(path.join("0.png").exists());
     assert!(!path.join("1.png").exists());
     assert!(path.join("recipe.json").exists());
     assert!(path.join("workflow.json").exists());
-
-    let text = text_of(response);
-    assert!(text.contains(output_dir), "{text}");
-    assert!(text.contains("1.png"), "{text}");
-    assert!(text.contains("no such output file"), "{text}");
-    assert_eq!(structured["errors"], serde_json::json!([text]));
 }
 
 #[test]
-fn multiple_errors_use_configured_templates_and_separator() {
+fn multiple_errors_use_configured_templates() {
     let dir = tempfile::TempDir::new().unwrap();
     write_config(dir.path());
     append_to_config(
         dir.path(),
-        "[messages.run]\nmultiple_separator = \" || \"\n\n[messages.params]\ntype_mismatch = \"BAD {param} {expected} {got}\"\n",
+        "[messages.params]\ntype_mismatch = \"BAD {param} {expected} {got}\"\n",
     );
     let run = call(
         3,
@@ -361,11 +354,9 @@ fn multiple_errors_use_configured_templates_and_separator() {
         "parameter \"height\" is out of range [256, 1536]: 9000",
         "BAD width integer string"
     ]);
-    let structured = &response["result"]["structuredContent"];
-    assert_eq!(structured["errors"], expected);
     assert_eq!(
-        text_of(response),
-        "parameter \"height\" is out of range [256, 1536]: 9000 || BAD width integer string"
+        body_of_response(response),
+        serde_json::json!({ "errors": expected })
     );
 }
 
@@ -386,7 +377,7 @@ fn multiple_parameter_errors_are_returned_together_without_a_directory() {
     let response = session.responses.iter().find(|r| r["id"] == 3).unwrap();
 
     assert_eq!(response["result"]["isError"], true);
-    let structured = &response["result"]["structuredContent"];
+    let structured = body_of_response(response);
     assert!(structured.get("output_dir").is_none(), "{structured}");
     assert!(structured.get("files").is_none(), "{structured}");
     let errors = structured["errors"].as_array().unwrap();
@@ -396,9 +387,31 @@ fn multiple_parameter_errors_are_returned_together_without_a_directory() {
     assert!(errors[1].contains("missing required parameters") && errors[1].contains("prompt"));
     assert!(errors[2].contains("height") && errors[2].contains("out of range"));
     assert!(errors[3].contains("width") && errors[3].contains("expects integer"));
-    assert_eq!(text_of(response), errors.join("\n"));
+    assert_eq!(structured["errors"], serde_json::json!(errors));
     assert_eq!(
         std::fs::read_dir(dir.path().join("out")).unwrap().count(),
         0
+    );
+}
+
+#[test]
+fn invalid_arguments_return_structured_errors() {
+    let session = session(&[
+        INIT,
+        &call(3, "run", serde_json::json!({ "timeout_seconds": "soon" })),
+    ]);
+    let response = session.responses.iter().find(|r| r["id"] == 3).unwrap();
+
+    assert_eq!(response["result"]["isError"], true);
+    let errors = errors_of(response);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("failed to deserialize parameters:"),
+        "{errors:?}"
+    );
+    assert!(errors[0].contains("expected u64"), "{errors:?}");
+    assert_eq!(
+        body_of_response(response),
+        serde_json::json!({ "errors": errors })
     );
 }

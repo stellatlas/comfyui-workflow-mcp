@@ -49,6 +49,87 @@ fn discovery_tool_schemas_require_their_arguments() {
 }
 
 #[test]
+fn discovery_tools_publish_output_schemas() {
+    let session = session(&[INIT, LIST]);
+
+    for (name, success_required, payload) in [
+        ("list_hosts", serde_json::json!(["hosts", "hint"]), "hosts"),
+        (
+            "list_workflows",
+            serde_json::json!(["host", "workflows", "hint"]),
+            "workflows",
+        ),
+    ] {
+        let tool = tool(&session, name);
+        let schema = &tool["outputSchema"];
+        assert_eq!(schema["type"], "object", "{schema}");
+        let options = schema["oneOf"].as_array().unwrap();
+        assert_eq!(options.len(), 2, "{schema}");
+
+        let success = &options[0];
+        assert_eq!(success["required"], success_required, "{schema}");
+        assert_eq!(success["additionalProperties"], false, "{schema}");
+        let items = &success["properties"][payload]["items"];
+        assert_eq!(
+            items["required"],
+            serde_json::json!(["name", "description"]),
+            "{schema}"
+        );
+        assert_eq!(items["additionalProperties"], false, "{schema}");
+
+        let failure = &options[1];
+        assert_eq!(failure["required"], serde_json::json!(["errors"]));
+        assert_eq!(failure["additionalProperties"], false, "{schema}");
+        let errors = &failure["properties"]["errors"];
+        assert_eq!(errors["items"]["type"], "string", "{schema}");
+        assert_eq!(errors["minItems"], 1, "{schema}");
+    }
+
+    let params = tool(&session, "get_workflow_params");
+    let schema = &params["outputSchema"];
+    assert_eq!(schema["type"], "object", "{schema}");
+    let options = schema["oneOf"].as_array().unwrap();
+    assert_eq!(options.len(), 2, "{schema}");
+
+    let success = &options[0];
+    assert_eq!(success["type"], "object", "{schema}");
+    let parameter = &success["additionalProperties"];
+    assert_eq!(parameter["type"], "object", "{schema}");
+    assert_eq!(
+        parameter["required"],
+        serde_json::json!(["type"]),
+        "{schema}"
+    );
+    assert_eq!(parameter["additionalProperties"], false, "{schema}");
+    assert_eq!(
+        parameter["properties"]["type"]["enum"],
+        serde_json::json!(["string", "integer", "float", "boolean", "file"]),
+        "{schema}"
+    );
+    for field in [
+        "required",
+        "optional",
+        "default",
+        "range",
+        "enum",
+        "description",
+    ] {
+        assert!(
+            parameter["properties"].get(field).is_some(),
+            "{field} missing from {schema}"
+        );
+    }
+
+    let failure = &options[1];
+    assert_eq!(failure["required"], serde_json::json!(["errors"]));
+    assert_eq!(failure["properties"]["errors"]["minItems"], 1, "{schema}");
+    assert_eq!(
+        failure["properties"]["errors"]["items"]["type"], "string",
+        "{schema}"
+    );
+}
+
+#[test]
 fn list_hosts_lists_names_and_descriptions() {
     let list = call(3, "list_hosts", serde_json::json!({}));
     let session = session(&[INIT, &list]);
@@ -198,22 +279,49 @@ fn unknown_names_list_every_alternative() {
     for id in [4, 5] {
         let response = session.responses.iter().find(|r| r["id"] == id).unwrap();
         assert_eq!(response["result"]["isError"], true);
-        assert!(
-            text_of(response).contains("unknown host \"nope\""),
-            "{}",
-            text_of(response)
-        );
+        let errors = errors_of(response);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("unknown host \"nope\""), "{errors:?}");
     }
 
     let response = session.responses.iter().find(|r| r["id"] == 6).unwrap();
     assert_eq!(response["result"]["isError"], true);
-    let text = text_of(response);
+    let errors = errors_of(response);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let text = &errors[0];
     assert!(
         text.contains("unknown workflow \"image_sdxl_simpl\""),
         "{text}"
     );
     for name in available {
         assert!(text.contains(name), "{text} must list {name}");
+    }
+}
+
+#[test]
+fn invalid_arguments_return_structured_errors() {
+    let missing = call(3, "list_workflows", serde_json::json!({}));
+    let wrong = call(
+        4,
+        "get_workflow_params",
+        serde_json::json!({ "host_name": 1, "workflow_name": "x" }),
+    );
+    let session = session(&[INIT, &missing, &wrong]);
+
+    for (id, needle) in [(3, "host_name"), (4, "expected a string")] {
+        let response = session.responses.iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(response["result"]["isError"], true);
+        let errors = errors_of(response);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with("failed to deserialize parameters:"),
+            "{errors:?}"
+        );
+        assert!(errors[0].contains(needle), "{errors:?}");
+        assert_eq!(
+            body_of_response(response),
+            serde_json::json!({ "errors": errors })
+        );
     }
 }
 

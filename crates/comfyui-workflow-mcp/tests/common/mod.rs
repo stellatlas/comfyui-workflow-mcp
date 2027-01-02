@@ -308,13 +308,31 @@ pub(super) fn required_fields(tool: &Json) -> Vec<String> {
         .unwrap_or_default()
 }
 
+pub(super) fn body_of_response(response: &Json) -> Json {
+    let body: Json = serde_json::from_str(text_of(response)).unwrap();
+    assert_eq!(
+        body, response["result"]["structuredContent"],
+        "content text must mirror structuredContent"
+    );
+    body
+}
+
+pub(super) fn errors_of(response: &Json) -> Vec<String> {
+    body_of_response(response)["errors"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no errors array: {response}"))
+        .iter()
+        .map(|error| error.as_str().unwrap().to_string())
+        .collect()
+}
+
 pub(super) fn body_of(session: &Session, id: u64) -> Json {
     let response = session
         .responses
         .iter()
         .find(|response| response["id"] == id)
         .expect("response for the requested id");
-    serde_json::from_str(text_of(response)).unwrap()
+    body_of_response(response)
 }
 
 pub(super) fn tool<'a>(session: &'a Session, name: &str) -> &'a Json {

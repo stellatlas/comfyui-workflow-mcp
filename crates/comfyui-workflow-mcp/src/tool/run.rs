@@ -1,5 +1,4 @@
-use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, Tool};
+use rmcp::model::{CallToolResult, JsonObject, Tool};
 use rmcp::schemars;
 use rmcp::schemars::JsonSchema;
 use rmcp::{ErrorData, tool, tool_router};
@@ -11,7 +10,7 @@ use comfyui_workflow_core::{RunRequest, execute};
 
 use crate::output::{self, with_run_output_schema};
 
-use super::{Server, args_schema};
+use super::{Server, args_schema, parse_args};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct RunArgs {
@@ -45,10 +44,11 @@ impl From<RunArgs> for RunRequest {
 #[tool_router(router = run_router, vis = "pub(super)")]
 impl Server {
     #[tool]
-    async fn run(
-        &self,
-        Parameters(args): Parameters<RunArgs>,
-    ) -> Result<CallToolResult, ErrorData> {
+    async fn run(&self, arguments: JsonObject) -> Result<CallToolResult, ErrorData> {
+        let args = match parse_args::<RunArgs>(arguments) {
+            Ok(args) => args,
+            Err(result) => return Ok(result),
+        };
         Ok(output::run_outcome(execute(args.into()).await))
     }
 }

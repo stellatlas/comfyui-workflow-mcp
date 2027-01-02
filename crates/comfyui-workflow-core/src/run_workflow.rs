@@ -32,17 +32,12 @@ pub enum RunOutcome {
     Failure {
         errors: Vec<String>,
         output: Option<RunOutput>,
-        separator: String,
     },
 }
 
 impl RunOutcome {
-    fn failure(errors: Vec<String>, output: Option<RunOutput>, separator: &str) -> Self {
-        Self::Failure {
-            errors,
-            output,
-            separator: separator.to_string(),
-        }
+    fn failure(errors: Vec<String>, output: Option<RunOutput>) -> Self {
+        Self::Failure { errors, output }
     }
 }
 
@@ -58,7 +53,7 @@ pub async fn execute(request: RunRequest) -> RunOutcome {
 
     let loaded = match config::load() {
         Ok(loaded) => loaded,
-        Err(err) => return RunOutcome::failure(vec![err], None, "\n"),
+        Err(err) => return RunOutcome::failure(vec![err], None),
     };
 
     let messages = &loaded.setting.messages;
@@ -66,11 +61,7 @@ pub async fn execute(request: RunRequest) -> RunOutcome {
         Some(raw) => match recipe::load(raw) {
             Ok(recipe) => recipe,
             Err(err) => {
-                return RunOutcome::failure(
-                    vec![err.render(messages)],
-                    None,
-                    &messages.run.multiple_separator,
-                );
+                return RunOutcome::failure(vec![err.render(messages)], None);
             }
         },
         None => recipe::Recipe::default(),
@@ -94,30 +85,24 @@ pub async fn execute(request: RunRequest) -> RunOutcome {
                 if workflow_name.is_none() {
                     errors.push(missing_arg("workflow_name", messages));
                 }
-                return RunOutcome::failure(errors, None, &messages.run.multiple_separator);
+                return RunOutcome::failure(errors, None);
             }
         };
 
     let Some(host) = loaded.workflows.host(&host_name) else {
-        return preflight_failure(
-            vec![discovery::unknown_host(
-                &loaded.workflows,
-                &host_name,
-                messages,
-            )],
+        return preflight_failure(vec![discovery::unknown_host(
+            &loaded.workflows,
+            &host_name,
             messages,
-        );
+        )]);
     };
     let Some(workflow) = loaded.workflows.get(&host_name, &workflow_name) else {
-        return preflight_failure(
-            vec![discovery::unknown_workflow(
-                &loaded.workflows,
-                &host_name,
-                &workflow_name,
-                messages,
-            )],
+        return preflight_failure(vec![discovery::unknown_workflow(
+            &loaded.workflows,
+            &host_name,
+            &workflow_name,
             messages,
-        );
+        )]);
     };
 
     // The TLS backend follows the URL scheme,
@@ -125,7 +110,7 @@ pub async fn execute(request: RunRequest) -> RunOutcome {
     // a run takes tens of seconds, which makes this negligible.
     let client = match Client::new(&host.base_url) {
         Ok(client) => client,
-        Err(err) => return preflight_failure(vec![err.render(messages)], messages),
+        Err(err) => return preflight_failure(vec![err.render(messages)]),
     };
 
     let root = match output_root(
@@ -135,7 +120,7 @@ pub async fn execute(request: RunRequest) -> RunOutcome {
         messages,
     ) {
         Ok(root) => root,
-        Err(err) => return preflight_failure(vec![err], messages),
+        Err(err) => return preflight_failure(vec![err]),
     };
 
     let timeout_seconds = explicit_timeout
@@ -143,7 +128,7 @@ pub async fn execute(request: RunRequest) -> RunOutcome {
         .unwrap_or(loaded.setting.timings.timeout_seconds);
     let (timeout, deadline) = match timeout_settings(timeout_seconds, messages) {
         Ok(settings) => settings,
-        Err(err) => return preflight_failure(vec![err], messages),
+        Err(err) => return preflight_failure(vec![err]),
     };
     let poll_interval = Duration::from_millis(loaded.setting.timings.poll_interval_ms);
     let params = recipe::merge_params(&recipe_params, explicit_params.as_ref());
@@ -160,16 +145,14 @@ pub async fn execute(request: RunRequest) -> RunOutcome {
     };
     match execution::execute(&client, workflow, &params, &root, timing, messages).await {
         Ok(output) => RunOutcome::Success(output),
-        Err(failure) => RunOutcome::Failure {
-            errors: failure.render_errors(messages),
-            output: failure.output().cloned(),
-            separator: messages.run.multiple_separator.clone(),
-        },
+        Err(failure) => {
+            RunOutcome::failure(failure.render_errors(messages), failure.output().cloned())
+        }
     }
 }
 
-fn preflight_failure(errors: Vec<String>, messages: &Messages) -> RunOutcome {
-    RunOutcome::failure(errors, None, &messages.run.multiple_separator)
+fn preflight_failure(errors: Vec<String>) -> RunOutcome {
+    RunOutcome::failure(errors, None)
 }
 
 fn timeout_settings(seconds: u64, messages: &Messages) -> Result<(Duration, Instant), String> {

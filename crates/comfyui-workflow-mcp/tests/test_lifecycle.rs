@@ -103,7 +103,7 @@ fn a_new_workflow_shows_up_without_restarting() {
         "list_workflows",
         serde_json::json!({ "host_name": "local" }),
     ));
-    let before: Json = serde_json::from_str(text_of(&before)).unwrap();
+    let before = body_of_response(&before);
     assert_eq!(before["workflows"].as_array().unwrap().len(), 0);
 
     // A workflow arrives as a file pair, so both halves have to appear.
@@ -122,7 +122,7 @@ fn a_new_workflow_shows_up_without_restarting() {
         "list_workflows",
         serde_json::json!({ "host_name": "local" }),
     ));
-    let listed: Json = serde_json::from_str(text_of(&after)).unwrap();
+    let listed = body_of_response(&after);
     let names: Vec<&str> = listed["workflows"]
         .as_array()
         .unwrap()
@@ -212,7 +212,7 @@ fn broken_workflows_are_logged_once_across_reloads() {
         serde_json::json!({ "host_name": "local" }),
     );
     let before = exchange(&list);
-    let listed: Json = serde_json::from_str(text_of(&before)).unwrap();
+    let listed = body_of_response(&before);
     assert!(listed["workflows"].as_array().unwrap().is_empty());
 
     write_broken("after");
@@ -221,7 +221,7 @@ fn broken_workflows_are_logged_once_across_reloads() {
         "list_workflows",
         serde_json::json!({ "host_name": "local" }),
     ));
-    let listed: Json = serde_json::from_str(text_of(&added)).unwrap();
+    let listed = body_of_response(&added);
     assert!(listed["workflows"].as_array().unwrap().is_empty());
     exchange(&call(
         4,

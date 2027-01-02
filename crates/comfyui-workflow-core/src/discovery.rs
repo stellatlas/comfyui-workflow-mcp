@@ -7,12 +7,12 @@ use comfyui_workflow_config::{
     self as config, Descriptions, Messages, Param, ParamType, Workflow, Workflows, fill,
 };
 
-pub fn list_hosts() -> Result<String, String> {
+pub fn list_hosts() -> Result<Json, String> {
     let loaded = config::load()?;
     Ok(hosts(&loaded.workflows, &loaded.setting.descriptions))
 }
 
-pub fn list_workflows(host_name: &str) -> Result<String, String> {
+pub fn list_workflows(host_name: &str) -> Result<Json, String> {
     let loaded = config::load()?;
     let workflows = &loaded.workflows;
     if workflows.host(host_name).is_none() {
@@ -25,7 +25,7 @@ pub fn list_workflows(host_name: &str) -> Result<String, String> {
     ))
 }
 
-pub fn get_workflow_params(host_name: &str, workflow_name: &str) -> Result<String, String> {
+pub fn get_workflow_params(host_name: &str, workflow_name: &str) -> Result<Json, String> {
     let loaded = config::load()?;
     let workflows = &loaded.workflows;
     let messages = &loaded.setting.messages;
@@ -93,7 +93,7 @@ pub(crate) fn unknown_workflow(
 // Only the name and the human description:
 // a host may carry a token or an internal address,
 // and the model has no use for either.
-fn hosts(workflows: &Workflows, descriptions: &Descriptions) -> String {
+fn hosts(workflows: &Workflows, descriptions: &Descriptions) -> Json {
     let items: Vec<Json> = workflows
         .hosts()
         .iter()
@@ -109,10 +109,9 @@ fn hosts(workflows: &Workflows, descriptions: &Descriptions) -> String {
         "hosts": items,
         "hint": descriptions.hint_hosts,
     })
-    .to_string()
 }
 
-fn host_workflows(workflows: &Workflows, host: &str, descriptions: &Descriptions) -> String {
+fn host_workflows(workflows: &Workflows, host: &str, descriptions: &Descriptions) -> Json {
     let items: Vec<Json> = workflows
         .of_host(host)
         .into_iter()
@@ -129,12 +128,11 @@ fn host_workflows(workflows: &Workflows, host: &str, descriptions: &Descriptions
         "workflows": items,
         "hint": descriptions.hint_workflows,
     })
-    .to_string()
 }
 
 // The top level is the parameter map itself:
 // callers already know the host and workflow, and wrapper fields would only add noise.
-fn workflow_params(workflow: &Workflow) -> String {
+fn workflow_params(workflow: &Workflow) -> Json {
     let params: Map<String, Json> = workflow
         .manifest
         .params
@@ -142,7 +140,7 @@ fn workflow_params(workflow: &Workflow) -> String {
         .map(|(name, param)| (name.clone(), param_json(param)))
         .collect();
 
-    Json::Object(params).to_string()
+    Json::Object(params)
 }
 
 fn param_json(param: &Param) -> Json {

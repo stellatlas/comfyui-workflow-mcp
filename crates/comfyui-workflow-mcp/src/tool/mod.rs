@@ -14,13 +14,16 @@ use std::process::ExitCode;
 use rmcp::handler::server::common::schema_for_input;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{ListToolsResult, PaginatedRequestParams};
+use rmcp::model::{CallToolResult, JsonObject, ListToolsResult, PaginatedRequestParams};
 use rmcp::schemars::JsonSchema;
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool_handler, transport::stdio};
+use serde::de::DeserializeOwned;
 use serde_json::Value as Json;
 
 use comfyui_workflow_config as config;
+
+use crate::output;
 
 pub(crate) async fn serve() -> ExitCode {
     let server = Server;
@@ -86,6 +89,11 @@ impl ServerHandler for Server {
             ..Default::default()
         })
     }
+}
+
+pub(super) fn parse_args<T: DeserializeOwned>(arguments: JsonObject) -> Result<T, CallToolResult> {
+    serde_json::from_value(Json::Object(arguments))
+        .map_err(|err| output::fail(vec![format!("failed to deserialize parameters: {err}")]))
 }
 
 fn args_schema<T: JsonSchema + std::any::Any>(
