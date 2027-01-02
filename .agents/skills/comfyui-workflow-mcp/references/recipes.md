@@ -1,17 +1,16 @@
 # Recipes: Reusable Run Inputs
 
+A recipe is an optional JSON file passed as `recipe_file` to supply run arguments, usually reused from an earlier run's `recipe.json`.
+
+## Merge rules
+
+- Explicit `run` arguments override matching fields in the recipe. `timeout_seconds` and `output_path` fall back to configured defaults only when absent from both explicit arguments and the recipe.
+- For `params`, objects on both sides merge recursively, while arrays and scalars are replaced entirely by the explicit argument. After merging, parameters are validated against the workflow definition.
+- `null` is not a delete sentinel; do not use `null` in a recipe.
+
 ## Reuse a previous run
 
-`output_dir/recipe.json` contains:
-
-- `host_name` and `workflow_name`
-- merged `params` (local file paths are retained, not uploaded names)
-- effective `output_path` root
-- effective `timeout_seconds`
-
-It does not contain manifest defaults, random draws, hook edits, or uploaded names; those are in the same directory's `workflow.json`.
-
-Pass that file as `recipe_file` and supply only what changes:
+Every run that creates a run directory writes its effective inputs to `recipe.json` in that run's `output_dir`. Pass that file as `recipe_file` and supply only what changes:
 
 ```json
 {
@@ -20,11 +19,10 @@ Pass that file as `recipe_file` and supply only what changes:
 }
 ```
 
-- Top-level precedence: explicit `run` arguments > recipe fields > configured defaults. Explicit `params` override matching recipe params; object values merge recursively, while arrays and scalars replace the recipe value. An empty object keeps the existing object; `null` is invalid anywhere in a recipe and is not a delete.
-- A key present in the recipe counts as supplied. Keys absent from both explicit arguments and the recipe stay omitted, so manifest defaults, random draws, and `when = "default"` hooks apply again.
-- A randomized seed is not stored in `recipe.json`; to reproduce a run, read the integer seed from that run's `workflow.json` and add it to explicit `params` or a custom recipe.
-- To stop supplying a recipe key (for example an optional file path), use a recipe without that key or omit `recipe_file` and pass explicit `params`; there is no delete sentinel.
-- File paths remain local to the server machine and must still exist at that path on the next run; changed file contents are uploaded again. Recipes are portable across machines only when those paths and host/workflow names exist there.
+- Keys explicitly present in the recipe count as supplied; missing keys stay missing, so workflow manifest defaults, random values, or hooks handle them.
+- `recipe.json` records inputs, not resolved values or uploaded names. To reproduce a run's random seed, read the integer from that run's `workflow.json` and add it to explicit `params` or a custom recipe.
+- To stop supplying a key, use a recipe without that key, or pass explicit `params` without `recipe_file`; there is no delete sentinel.
+- Local file paths remain local to the server machine and must still exist on the next run; changed file contents are uploaded again. Recipes are portable only where those paths and host/workflow names exist.
 
 ## Write a custom recipe
 
@@ -44,10 +42,9 @@ If you have file-write permission, write the JSON file; otherwise ask the user t
 
 Rules:
 
-- A recipe must be a UTF-8 JSON object, no larger than 1 MiB, at an absolute path or under `~/`.
-- Allowed top-level keys are exactly `host_name`, `workflow_name`, `params`, `output_path`, and `timeout_seconds`. All are optional in the file, but the merged run still needs `host_name` and `workflow_name` from either the recipe or explicit arguments.
-- Do not include unknown keys or a nested `recipe_file`.
-- `params` must be an object; `output_path` and `timeout_seconds` follow the `run` argument rules.
+- The file must be a UTF-8 JSON object no larger than 1 MiB, at an absolute path or a path starting with `~/`.
+- Allowed top-level keys are exactly `host_name`, `workflow_name`, `params`, `output_path`, and `timeout_seconds`. All are optional in the file, but the merged run still needs `host_name` and `workflow_name` from either the recipe or explicit arguments. An omitted `params` behaves like `{}`.
+- Do not include unknown keys or a nested `recipe_file`. `params` must be an object; `output_path` and `timeout_seconds` follow the `run` argument rules.
 - The merged result is validated against the workflow schema after recipe and explicit arguments are combined.
 
 ## Recipe errors
