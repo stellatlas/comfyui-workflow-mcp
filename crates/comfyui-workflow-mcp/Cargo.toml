@@ -10,7 +10,6 @@ name = "comfyui-workflow-mcp"
 path = "src/main.rs"
 
 [dependencies]
-comfyui-workflow-comfy = { path = "../comfyui-workflow-comfy" }
 comfyui-workflow-config = { path = "../comfyui-workflow-config" }
 comfyui-workflow-core = { path = "../comfyui-workflow-core" }
 # MCP protocol.

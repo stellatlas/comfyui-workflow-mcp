@@ -135,7 +135,6 @@ dependencies = [
 name = "comfyui-workflow-mcp"
 version = "0.5.1"
 dependencies = [
- "comfyui-workflow-comfy",
  "comfyui-workflow-config",
  "comfyui-workflow-core",
  "rmcp",

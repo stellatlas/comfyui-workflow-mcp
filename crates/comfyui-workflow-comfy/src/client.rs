@@ -44,26 +44,6 @@ impl Client {
         Ok(Self { http, base })
     }
 
-    pub async fn system_stats(&self) -> Result<String, ComfyError> {
-        let request = self.http.get(self.endpoint("system_stats")?);
-        let response = self.send(request).await?;
-        let status = response.status().as_u16();
-        let body = self.text(response).await?;
-
-        if status != 200 {
-            return Err(json_error(Stage::Submit, status, &body));
-        }
-        let value = parse_body(Stage::Submit, status, &body)?;
-        let version = value
-            .get("comfyui_version")
-            .and_then(Json::as_str)
-            .ok_or_else(|| ComfyError::Raw {
-                stage: Stage::Submit,
-                detail: pretty(&value),
-            })?;
-        Ok(format!("ComfyUI {version}"))
-    }
-
     /// `HEAD` answers 200/404 with no body (measured),
     /// so a file that ComfyUI already holds costs one round trip and zero bytes,
     /// anything else means a proxy is in the way.
