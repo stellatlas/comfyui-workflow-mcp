@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "comfyui-workflow-comfy"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "bytes",
  "comfyui-workflow-config",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "comfyui-workflow-config"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -118,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "comfyui-workflow-core"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "aws-lc-rs",
  "bytes",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "comfyui-workflow-mcp"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "comfyui-workflow-config",
  "comfyui-workflow-core",
