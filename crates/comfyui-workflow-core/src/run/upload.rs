@@ -16,23 +16,10 @@ use comfyui_workflow_config::{Messages, fill};
 // without flooding a server that may be running on the same machine.
 const UPLOAD_CONCURRENCY: usize = 4;
 
-struct LocatedFile {
-    pointer: String,
-    path: PathBuf,
-    name: String,
-}
-
-pub(crate) struct PreparedFiles {
-    located: Vec<LocatedFile>,
-}
-
-pub(crate) async fn prepare_files(
-    files: &[FileSlot],
-    messages: &Messages,
-) -> Result<PreparedFiles, RunError> {
-    Ok(PreparedFiles {
-        located: locate_files(files, messages).await?,
-    })
+pub(crate) struct LocatedFile {
+    pub(super) pointer: String,
+    pub(super) path: PathBuf,
+    pub(super) name: String,
 }
 
 // Uploading is content-addressed:
@@ -40,14 +27,13 @@ pub(crate) async fn prepare_files(
 // so a file named by two parameters is hashed once and uploaded once.
 pub(crate) async fn upload_files(
     client: &Client,
-    prepared: &PreparedFiles,
+    located: &[LocatedFile],
     deadline: Instant,
     messages: &Messages,
 ) -> Result<Vec<(String, String)>, RunError> {
-    let located = &prepared.located;
     let mut uploaded = Vec::new();
     let mut failures = Vec::new();
-    for window in unique_files(located).chunks(UPLOAD_CONCURRENCY) {
+    for window in unique_uploads(located).chunks(UPLOAD_CONCURRENCY) {
         let mut tasks = JoinSet::new();
         for (name, path) in window {
             let client = client.clone();
@@ -70,15 +56,10 @@ pub(crate) async fn upload_files(
     }
 
     let stored_by_name: HashMap<String, String> = uploaded.into_iter().collect();
-    let (named, missing) = attach_names(located, &stored_by_name, messages);
-    if missing.is_empty() {
-        Ok(named)
-    } else {
-        Err(RunError::Multiple(missing))
-    }
+    attach_stored_names(located, &stored_by_name, messages)
 }
 
-async fn locate_files(
+pub(crate) async fn prepare(
     files: &[FileSlot],
     messages: &Messages,
 ) -> Result<Vec<LocatedFile>, RunError> {
@@ -131,11 +112,11 @@ async fn locate_files(
 
 // One content can be named by several parameters,
 // so the lookup must not consume the entry the next pointer needs.
-fn attach_names(
+pub(super) fn attach_stored_names(
     located: &[LocatedFile],
     stored_by_name: &HashMap<String, String>,
     messages: &Messages,
-) -> (Vec<(String, String)>, Vec<String>) {
+) -> Result<Vec<(String, String)>, RunError> {
     let mut named = Vec::with_capacity(located.len());
     let mut failures = Vec::new();
     for file in located {
@@ -147,10 +128,14 @@ fn attach_names(
             )),
         }
     }
-    (named, failures)
+    if failures.is_empty() {
+        Ok(named)
+    } else {
+        Err(RunError::Multiple(failures))
+    }
 }
 
-fn unique_files(located: &[LocatedFile]) -> Vec<(String, PathBuf)> {
+pub(super) fn unique_uploads(located: &[LocatedFile]) -> Vec<(String, PathBuf)> {
     let mut seen = HashSet::new();
     let mut unique: Vec<(String, PathBuf)> = Vec::with_capacity(located.len());
     for file in located {
@@ -190,68 +175,4 @@ async fn upload_one(
         .await
         .map_err(|err| err.render(messages))?;
     Ok((name.to_string(), stored))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use comfyui_workflow_config::builtin;
-
-    #[test]
-    fn the_same_content_is_uploaded_once() {
-        let located = vec![
-            LocatedFile {
-                pointer: "/6/inputs/image".to_string(),
-                path: PathBuf::from("/a.png"),
-                name: "abc.png".to_string(),
-            },
-            LocatedFile {
-                pointer: "/9/inputs/image".to_string(),
-                path: PathBuf::from("/b.png"),
-                name: "abc.png".to_string(),
-            },
-            LocatedFile {
-                pointer: "/7/inputs/image".to_string(),
-                path: PathBuf::from("/c.png"),
-                name: "def.png".to_string(),
-            },
-        ];
-
-        assert_eq!(
-            unique_files(&located),
-            vec![
-                ("abc.png".to_string(), PathBuf::from("/a.png")),
-                ("def.png".to_string(), PathBuf::from("/c.png")),
-            ]
-        );
-    }
-
-    #[test]
-    fn one_upload_names_every_parameter_that_shares_it() {
-        let messages = builtin();
-        let located = vec![
-            LocatedFile {
-                pointer: "/8/inputs/audio".to_string(),
-                path: PathBuf::from("/a.flac"),
-                name: "abc.flac".to_string(),
-            },
-            LocatedFile {
-                pointer: "/11/inputs/audio".to_string(),
-                path: PathBuf::from("/a.flac"),
-                name: "abc.flac".to_string(),
-            },
-        ];
-        let stored = HashMap::from([("abc.flac".to_string(), "abc.flac".to_string())]);
-
-        let (named, failures) = attach_names(&located, &stored, messages);
-
-        assert!(failures.is_empty());
-        assert_eq!(
-            named,
-            vec![
-                ("/8/inputs/audio".to_string(), "abc.flac".to_string()),
-                ("/11/inputs/audio".to_string(), "abc.flac".to_string()),
-            ]
-        );
-    }
 }

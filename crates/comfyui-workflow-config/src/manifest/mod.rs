@@ -11,24 +11,23 @@ use serde_json::Value as Json;
 mod hooks;
 mod param;
 mod parse;
+mod source;
 mod validate;
 
-use parse::SourceLines;
+use source::SourceLines;
 
 #[cfg(test)]
 mod parse_tests;
+#[cfg(test)]
+mod validate_tests;
 
 /// The reserved `default` value:
 /// the server draws this run's value from `range` / `enum`,
 /// so the drawn value is always one the workflow accepts.
-const RANDOM: &str = "random";
-
 /// Integer bounds are capped here:
 /// MCP clients parse JSON numbers as doubles,
 /// so a larger value comes back changed,
 /// a silently altered seed is worse than a rejected one.
-const MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParamType {
     String,

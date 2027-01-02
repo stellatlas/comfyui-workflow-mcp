@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 use tempfile::TempDir;
 
+use super::loader::load_workflow;
+use super::report::BrokenLog;
 use super::*;
 use crate::validate_name;
 
@@ -82,7 +84,7 @@ fn a_broken_pair_is_left_out_but_the_others_still_load() {
 
     let workflows = load(root.path(), &hosts(&["local"]));
 
-    assert_eq!(workflows.names_of("local"), ["good"]);
+    assert_eq!(workflows.workflow_names("local"), ["good"]);
     assert_eq!(workflows.broken().len(), 1, "{:?}", workflows.broken());
     assert!(
         workflows.broken()[0].message.contains("JSON"),
@@ -119,7 +121,7 @@ fn broken_json_has_line_number() {
     fs::write(&json, "{\n  \"a\": ,\n}").unwrap();
     fs::write(dir.join("wf.toml"), toml_for()).unwrap();
 
-    let errors = load_pair(&json, "local").unwrap_err();
+    let errors = load_workflow(&json, "local").unwrap_err();
     let err = errors
         .iter()
         .find(|e| e.message.contains("JSON"))
@@ -146,7 +148,7 @@ type = "string"
     )
     .unwrap();
 
-    let errors = load_pair(&json, "local").unwrap_err();
+    let errors = load_workflow(&json, "local").unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].at.contains("wf.toml"), "{errors:?}");
     assert!(
@@ -165,7 +167,7 @@ fn loads_and_sorts_by_name() {
     let workflows = load(root.path(), &hosts(&["local"]));
 
     assert_eq!(workflows.count(), 4);
-    let names = workflows.names_of("local");
+    let names = workflows.workflow_names("local");
     assert_eq!(names, ["Beta", "alpha", "zeta", "Ünicode"]);
     assert!(workflows.get("local", "alpha").is_some());
     assert!(workflows.get("local", "nope").is_none());
@@ -182,7 +184,7 @@ fn the_same_name_can_exist_on_two_hosts() {
     assert_eq!(workflows.count(), 2);
     assert_eq!(workflows.get("local", "wf").unwrap().host, "local");
     assert_eq!(workflows.get("gpu", "wf").unwrap().host, "gpu");
-    assert_eq!(workflows.names_of("local"), ["wf"]);
+    assert_eq!(workflows.workflow_names("local"), ["wf"]);
 }
 
 #[test]
@@ -209,7 +211,7 @@ fn a_directory_that_is_not_a_host_is_reported() {
 
     let workflows = load(root.path(), &hosts(&["local"]));
 
-    assert_eq!(workflows.names_of("local"), ["wf"]);
+    assert_eq!(workflows.workflow_names("local"), ["wf"]);
     assert_eq!(workflows.broken().len(), 1, "{:?}", workflows.broken());
     assert!(
         workflows.broken()[0]
@@ -249,7 +251,7 @@ fn unpaired_files_are_reported() {
 
     let workflows = load(root.path(), &hosts(&["local"]));
 
-    assert_eq!(workflows.names_of("local"), ["good"]);
+    assert_eq!(workflows.workflow_names("local"), ["good"]);
     assert_eq!(workflows.broken().len(), 2, "{:?}", workflows.broken());
     assert!(
         workflows
@@ -282,7 +284,7 @@ fn hidden_files_are_skipped() {
 
     let workflows = load(root.path(), &hosts(&["local"]));
 
-    assert_eq!(workflows.names_of("local"), ["visible"]);
+    assert_eq!(workflows.workflow_names("local"), ["visible"]);
     assert!(workflows.broken().is_empty(), "{:?}", workflows.broken());
 }
 
@@ -318,7 +320,7 @@ fn symlinked_files_are_included() {
     }
 
     assert_eq!(
-        load(root.path(), &hosts(&["local"])).names_of("local"),
+        load(root.path(), &hosts(&["local"])).workflow_names("local"),
         ["linked"]
     );
 }

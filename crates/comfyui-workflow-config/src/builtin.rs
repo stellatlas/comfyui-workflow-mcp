@@ -4,20 +4,20 @@
 use std::sync::OnceLock;
 
 use super::messages::Messages;
-use super::setting::{Descriptions, Setting};
+use super::settings::{Descriptions, Settings};
 
 pub(super) const CONFIG_TOML: &str = include_str!("../../../sim/config.toml");
 pub(super) const ENV_TOML: &str = include_str!("../../../sim/env.toml");
 
-fn setting() -> &'static Setting {
-    static BUILTIN: OnceLock<Setting> = OnceLock::new();
+fn settings() -> &'static Settings {
+    static BUILTIN: OnceLock<Settings> = OnceLock::new();
     BUILTIN.get_or_init(|| toml::from_str(CONFIG_TOML).expect("sim/config.toml must parse"))
 }
 
 pub(super) fn messages() -> &'static Messages {
-    &setting().messages
+    &settings().messages
 }
 
 pub fn descriptions() -> &'static Descriptions {
-    &setting().descriptions
+    &settings().descriptions
 }

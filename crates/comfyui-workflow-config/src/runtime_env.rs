@@ -1,4 +1,4 @@
-//! Process environment access for paths and `${VAR}` expansion.
+//! Runtime environment access for paths and `${VAR}` expansion.
 
 #[cfg(test)]
 use std::collections::BTreeMap;
@@ -20,13 +20,13 @@ pub const STELLATLAS_ENV_VARS: [&str; 4] = [
     STELLATLAS_STATE_PATH,
 ];
 
-pub(crate) enum Env {
+pub(crate) enum RuntimeEnv {
     Process,
     #[cfg(test)]
     Map(BTreeMap<String, OsString>),
 }
 
-impl Env {
+impl RuntimeEnv {
     pub(crate) fn process() -> Self {
         Self::Process
     }
@@ -98,7 +98,7 @@ fn namespaced(base: String) -> PathBuf {
 }
 
 pub fn home_dir() -> Option<PathBuf> {
-    Env::process().home_dir()
+    RuntimeEnv::process().home_dir()
 }
 
 #[cfg(test)]
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn var_preserves_empty_values_and_filters_non_empty() {
-        let env = Env::from_pairs([("SET", "value"), ("EMPTY", "")]);
+        let env = RuntimeEnv::from_pairs([("SET", "value"), ("EMPTY", "")]);
 
         assert_eq!(env.var("SET").as_deref(), Some("value"));
         assert_eq!(env.var("EMPTY").as_deref(), Some(""));
@@ -118,19 +118,19 @@ mod tests {
 
     #[test]
     fn home_dir_requires_a_non_empty_utf8_or_non_utf8_path() {
-        let env = Env::from_pairs([("HOME", "/home/test")]);
+        let env = RuntimeEnv::from_pairs([("HOME", "/home/test")]);
         assert_eq!(env.home_dir(), Some(PathBuf::from("/home/test")));
 
-        let env = Env::from_pairs([("HOME", "")]);
+        let env = RuntimeEnv::from_pairs([("HOME", "")]);
         assert_eq!(env.home_dir(), None);
-        assert_eq!(Env::empty().home_dir(), None);
+        assert_eq!(RuntimeEnv::empty().home_dir(), None);
 
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStringExt;
 
             let home = OsString::from_vec(vec![b'/', 0xff]);
-            let env = Env::from_pairs([("HOME", home.clone())]);
+            let env = RuntimeEnv::from_pairs([("HOME", home.clone())]);
 
             assert_eq!(env.home_dir(), Some(PathBuf::from(home)));
             assert_eq!(env.var("HOME"), None);

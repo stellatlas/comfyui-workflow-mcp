@@ -1,5 +1,5 @@
 use super::*;
-use comfyui_workflow_config::{Hook, HookSet, HookWhen, Param};
+use comfyui_workflow_config::{Hook, HookSet, HookWhen, Param, ParamType};
 use serde_json::json;
 
 fn param(target: &[&str], ty: ParamType) -> Param {

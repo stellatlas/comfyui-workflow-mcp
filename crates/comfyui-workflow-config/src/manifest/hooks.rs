@@ -3,7 +3,8 @@ use std::path::Path;
 
 use toml::Spanned;
 
-use super::parse::{HookLines, RawHook, Source, SourceLines, path_segments};
+use super::parse::RawHook;
+use super::source::{HookLines, Source, SourceLines, path_segments};
 use super::{Hook, HookSet, HookWhen, Param, is_leaf_scalar, json_kind, pointer};
 use crate::error::LoadError;
 

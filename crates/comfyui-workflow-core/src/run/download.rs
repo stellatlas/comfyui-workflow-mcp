@@ -5,7 +5,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::task::JoinSet;
 
 use crate::error::RunError;
-use crate::result::{extension_of, slot_path};
+use crate::run::artifacts::{extension_of, slot_path};
 use comfyui_workflow_comfy::with_retry;
 use comfyui_workflow_comfy::{self as comfy, Client, ComfyError};
 use comfyui_workflow_config::{Messages, fill};
@@ -24,22 +24,40 @@ impl DownloadError {
         matches!(self, Self::Comfy(err) if err.retryable())
     }
 
-    fn detail(&self, messages: &Messages) -> Option<String> {
+    fn render(&self, messages: &Messages, timeout_detail: &str) -> String {
         match self {
-            Self::Comfy(err) => Some(err.render(messages)),
-            Self::Io(detail) => Some(detail.clone()),
-            Self::Timeout => None,
+            Self::Comfy(err) => err.render(messages),
+            Self::Io(detail) => detail.clone(),
+            Self::Timeout => timeout_detail.to_string(),
         }
     }
 }
 
-struct Slot {
+struct DownloadSlot {
     file: comfy::RemoteFile,
     name: String,
     path: PathBuf,
 }
 
-pub(crate) async fn download_files(
+#[derive(Default)]
+struct BatchFailure {
+    timed_out: bool,
+    join_error: Option<String>,
+}
+
+impl BatchFailure {
+    fn stop_reason(&self, timeout_detail: &str, messages: &Messages) -> String {
+        self.join_error.clone().unwrap_or_else(|| {
+            if self.timed_out {
+                timeout_detail.to_string()
+            } else {
+                messages.run.download_skipped.clone()
+            }
+        })
+    }
+}
+
+pub(crate) async fn download_all(
     client: &Client,
     remote: &[comfy::RemoteFile],
     dir: &Path,
@@ -47,7 +65,7 @@ pub(crate) async fn download_files(
     timeout: Duration,
     messages: &Messages,
 ) -> Result<(), RunError> {
-    let slots: Vec<Slot> = remote
+    let slots: Vec<DownloadSlot> = remote
         .iter()
         .enumerate()
         .map(|(index, file)| {
@@ -57,7 +75,7 @@ pub(crate) async fn download_files(
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            Slot {
+            DownloadSlot {
                 file: file.clone(),
                 name,
                 path,
@@ -71,68 +89,91 @@ pub(crate) async fn download_files(
     }
     .render(messages);
     let mut outcomes: Vec<Option<Result<(), String>>> = (0..slots.len()).map(|_| None).collect();
-    let mut stop_detail: Option<String> = None;
+    let mut stop_reason: Option<String> = None;
 
     for start in (0..slots.len()).step_by(DOWNLOAD_CONCURRENCY) {
-        if stop_detail.is_some() {
+        if stop_reason.is_some() {
             break;
         }
         let end = (start + DOWNLOAD_CONCURRENCY).min(slots.len());
-        let mut tasks = JoinSet::new();
-        for (index, slot) in slots.iter().enumerate().take(end).skip(start) {
-            let client = client.clone();
-            let file = slot.file.clone();
-            let path = slot.path.clone();
-            tasks.spawn(async move {
-                let result = download_one(&client, &file, &path, deadline).await;
-                (index, result)
-            });
-        }
-
-        let mut timed_out = false;
-        let mut failed = false;
-        let mut join_error: Option<String> = None;
-        while let Some(joined) = tasks.join_next().await {
-            match joined {
-                Ok((index, Ok(()))) => outcomes[index] = Some(Ok(())),
-                Ok((index, Err(err))) => {
-                    if matches!(err, DownloadError::Timeout) {
-                        timed_out = true;
-                    }
-                    let detail = err
-                        .detail(messages)
-                        .unwrap_or_else(|| timeout_detail.clone());
-                    outcomes[index] = Some(Err(detail));
-                    failed = true;
-                }
-                Err(err) => {
-                    failed = true;
-                    join_error.get_or_insert_with(|| err.to_string());
-                }
-            }
-        }
-
-        if failed {
-            stop_detail = Some(join_error.unwrap_or_else(|| {
-                if timed_out {
-                    timeout_detail.clone()
-                } else {
-                    messages.run.download_skipped.clone()
-                }
-            }));
+        if let Some(failure) = run_batch(
+            client,
+            &slots[start..end],
+            start,
+            deadline,
+            messages,
+            &timeout_detail,
+            &mut outcomes,
+        )
+        .await
+        {
+            stop_reason = Some(failure.stop_reason(&timeout_detail, messages));
         }
     }
 
+    let failures = format_failures(&slots, &mut outcomes, stop_reason, messages);
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(RunError::Multiple(failures))
+    }
+}
+
+async fn run_batch(
+    client: &Client,
+    slots: &[DownloadSlot],
+    offset: usize,
+    deadline: Instant,
+    messages: &Messages,
+    timeout_detail: &str,
+    outcomes: &mut [Option<Result<(), String>>],
+) -> Option<BatchFailure> {
+    let mut tasks = JoinSet::new();
+    for (local_index, slot) in slots.iter().enumerate() {
+        let index = offset + local_index;
+        let client = client.clone();
+        let file = slot.file.clone();
+        let path = slot.path.clone();
+        tasks.spawn(async move {
+            let result = download_one(&client, &file, &path, deadline).await;
+            (index, result)
+        });
+    }
+
+    let mut failure = BatchFailure::default();
+    let mut failed = false;
+    while let Some(joined) = tasks.join_next().await {
+        match joined {
+            Ok((index, Ok(()))) => outcomes[index] = Some(Ok(())),
+            Ok((index, Err(err))) => {
+                failed = true;
+                if matches!(err, DownloadError::Timeout) {
+                    failure.timed_out = true;
+                }
+                outcomes[index] = Some(Err(err.render(messages, timeout_detail)));
+            }
+            Err(err) => {
+                failed = true;
+                failure.join_error.get_or_insert_with(|| err.to_string());
+            }
+        }
+    }
+    failed.then_some(failure)
+}
+
+fn format_failures(
+    slots: &[DownloadSlot],
+    outcomes: &mut [Option<Result<(), String>>],
+    stop_reason: Option<String>,
+    messages: &Messages,
+) -> Vec<String> {
+    let skipped = stop_reason.unwrap_or_else(|| messages.run.download_skipped.clone());
     let mut failures = Vec::new();
     for (index, slot) in slots.iter().enumerate() {
         let error = match outcomes[index].take() {
             Some(Ok(())) => None,
             Some(Err(detail)) => Some(detail),
-            None => Some(
-                stop_detail
-                    .clone()
-                    .unwrap_or_else(|| messages.run.download_skipped.clone()),
-            ),
+            None => Some(skipped.clone()),
         };
         if let Some(detail) = error {
             failures.push(fill(
@@ -145,12 +186,7 @@ pub(crate) async fn download_files(
             ));
         }
     }
-
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(RunError::Multiple(failures))
-    }
+    failures
 }
 
 async fn download_one(

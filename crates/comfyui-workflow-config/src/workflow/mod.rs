@@ -2,23 +2,24 @@
 //! a server may live for a whole session, so a workflow added minutes ago must work without a restart.
 //! A name is a file name, and a directory whose name is not a host in `env.toml` is reported, not ignored.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
 
 use serde_json::Value as Json;
-use tracing::warn;
 
 use crate::error::LoadError;
 
 use super::Host;
 use super::manifest::Manifest;
-use scan::{load_pair, pairs, scan_root};
+use loader::{load_workflow, report_layout_errors, workflow_pairs};
 
-mod scan;
+mod loader;
+mod report;
+
+pub use report::report_broken;
 
 /// A workflow is `<name>.json` plus `<name>.toml`:
-/// the JSON stays as ComfyUI exports it, the TOML is the parameter contract.
+/// the JSON is the API prompt submitted as-is, the TOML is the parameter contract.
 #[derive(Debug, Clone)]
 pub struct Workflow {
     pub host: String,
@@ -32,7 +33,7 @@ pub struct Workflow {
 pub struct Workflows {
     hosts: Vec<Host>,
     workflows: Vec<Workflow>,
-    by_key: BTreeMap<(String, String), usize>,
+    by_key: BTreeMap<String, BTreeMap<String, usize>>,
     broken: Vec<LoadError>,
 }
 
@@ -45,11 +46,10 @@ impl Workflows {
         self.hosts.iter().find(|host| host.name == name)
     }
 
-    pub fn of_host(&self, host: &str) -> Vec<&Workflow> {
+    pub fn workflows_for_host<'a>(&'a self, host: &'a str) -> impl Iterator<Item = &'a Workflow> {
         self.workflows
             .iter()
-            .filter(|workflow| workflow.host == host)
-            .collect()
+            .filter(move |workflow| workflow.host == host)
     }
 
     /// Exact lookup on both names:
@@ -58,13 +58,13 @@ impl Workflows {
     /// or the same workflow on the wrong host.
     pub fn get(&self, host: &str, name: &str) -> Option<&Workflow> {
         self.by_key
-            .get(&(host.to_string(), name.to_string()))
+            .get(host)
+            .and_then(|workflows| workflows.get(name))
             .map(|index| &self.workflows[*index])
     }
 
-    pub fn names_of(&self, host: &str) -> Vec<String> {
-        self.of_host(host)
-            .into_iter()
+    pub fn workflow_names(&self, host: &str) -> Vec<String> {
+        self.workflows_for_host(host)
             .map(|workflow| workflow.name.clone())
             .collect()
     }
@@ -79,52 +79,13 @@ impl Workflows {
     }
 }
 
-// A broken workflow is left out of the set and the others keep working:
-// one author's typo must not take down the server.
-// Reloads report only newly broken workflows,
-// so a lasting typo does not fill the log on every call.
-pub fn report_broken(workflows: &Workflows) {
-    static REPORTED: OnceLock<Mutex<BrokenLog>> = OnceLock::new();
-    let mut reported = REPORTED
-        .get_or_init(|| Mutex::new(BrokenLog::default()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-
-    for error in reported.unseen(workflows.broken()) {
-        warn!("workflow skipped: {error}");
-    }
-}
-
-#[derive(Default)]
-struct BrokenLog {
-    reported: BTreeSet<String>,
-}
-
-impl BrokenLog {
-    fn unseen<'a>(&mut self, errors: &'a [LoadError]) -> Vec<&'a LoadError> {
-        let mut current = BTreeSet::new();
-        let mut unseen = Vec::new();
-        for error in errors {
-            let text = error.to_string();
-            if !current.insert(text.clone()) {
-                continue;
-            }
-            if !self.reported.contains(&text) {
-                unseen.push(error);
-            }
-        }
-        self.reported = current;
-        unseen
-    }
-}
-
 pub(super) fn load(dir: &Path, hosts: &[Host]) -> Workflows {
     let mut workflows = Workflows {
         hosts: hosts.to_vec(),
         ..Workflows::default()
     };
 
-    if let Err(error) = scan_root(dir, hosts, &mut workflows.broken) {
+    if let Err(error) = report_layout_errors(dir, hosts, &mut workflows.broken) {
         workflows.broken.push(error);
         return workflows;
     }
@@ -136,10 +97,10 @@ pub(super) fn load(dir: &Path, hosts: &[Host]) -> Workflows {
         .collect();
 
     for host in hosts {
-        let (jsons, errors) = pairs(&dir.join(&host.name));
+        let (jsons, errors) = workflow_pairs(&dir.join(&host.name));
         workflows.broken.extend(errors);
         for json in jsons {
-            match load_pair(&json, &host.name) {
+            match load_workflow(&json, &host.name) {
                 Ok(workflow) => workflows.workflows.push(workflow),
                 Err(mut errs) => workflows.broken.append(&mut errs),
             }
@@ -155,7 +116,9 @@ pub(super) fn load(dir: &Path, hosts: &[Host]) -> Workflows {
     for (index, workflow) in workflows.workflows.iter().enumerate() {
         workflows
             .by_key
-            .insert((workflow.host.clone(), workflow.name.clone()), index);
+            .entry(workflow.host.clone())
+            .or_default()
+            .insert(workflow.name.clone(), index);
     }
     workflows
 }

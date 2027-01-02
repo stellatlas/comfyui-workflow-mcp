@@ -23,15 +23,17 @@ pub struct Host {
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Env {
+pub(super) struct Hosts {
     pub(super) hosts: Vec<Host>,
 }
 
-pub(super) fn load(env_file: &Path) -> Result<Env, String> {
+pub(super) fn load_hosts(env_file: &Path) -> Result<Hosts, String> {
     match fs::read_to_string(env_file) {
-        Ok(text) => parse(&text, &env_file.display().to_string()),
+        Ok(text) => parse_hosts(&text, &env_file.display().to_string()),
         // A missing file is the normal first run: the built-in list points at localhost.
-        Err(err) if err.kind() == ErrorKind::NotFound => parse(ENV_TOML, "sim/env.toml (built in)"),
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            parse_hosts(ENV_TOML, "sim/env.toml (built in)")
+        }
         Err(err) => Err(format!("{}: {err}", env_file.display())),
     }
 }
@@ -40,10 +42,10 @@ pub(super) fn load(env_file: &Path) -> Result<Env, String> {
 // a list has an order and a length,
 // and half of it coming from elsewhere makes "delete a host" mean nothing.
 // Missing entries are a parse error, so the shape stays one file.
-fn parse(text: &str, at: &str) -> Result<Env, String> {
-    let mut env: Env = toml::from_str(text).map_err(|err| format!("{at}: {err}"))?;
+fn parse_hosts(text: &str, at: &str) -> Result<Hosts, String> {
+    let mut hosts: Hosts = toml::from_str(text).map_err(|err| format!("{at}: {err}"))?;
     let mut seen = BTreeSet::new();
-    for host in &mut env.hosts {
+    for host in &mut hosts.hosts {
         validate_name("host", &host.name).map_err(|message| format!("{at}: {message}"))?;
         if !seen.insert(host.name.clone()) {
             return Err(format!("{at}: duplicate host {:?}", host.name));
@@ -52,7 +54,7 @@ fn parse(text: &str, at: &str) -> Result<Env, String> {
             .map_err(|message| format!("{at}: host {:?}: {message}", host.name))?;
         host.base_url = url.to_string();
     }
-    Ok(env)
+    Ok(hosts)
 }
 
 // Canonical URL with a trailing slash on the path, so `Url::join` resolves API paths
@@ -92,16 +94,16 @@ mod tests {
         path
     }
 
-    fn builtin_env() -> Env {
-        parse(ENV_TOML, "sim/env.toml").unwrap()
+    fn builtin_hosts() -> Hosts {
+        parse_hosts(ENV_TOML, "sim/env.toml").unwrap()
     }
 
     #[test]
     fn the_builtin_lists_at_least_one_host_with_a_name_and_description() {
-        let env = builtin_env();
+        let hosts = builtin_hosts();
 
-        assert!(!env.hosts.is_empty());
-        for host in &env.hosts {
+        assert!(!hosts.hosts.is_empty());
+        for host in &hosts.hosts {
             assert!(!host.name.is_empty());
             assert!(!host.description.is_empty());
             assert!(host.base_url.starts_with("http"));
@@ -112,9 +114,9 @@ mod tests {
     fn a_missing_file_gives_the_builtin() {
         let dir = TempDir::new().unwrap();
 
-        let loaded = load(&dir.path().join("missing.toml")).unwrap();
+        let loaded = load_hosts(&dir.path().join("missing.toml")).unwrap();
 
-        assert_eq!(loaded, builtin_env());
+        assert_eq!(loaded, builtin_hosts());
     }
 
     #[test]
@@ -125,7 +127,7 @@ mod tests {
             "[[hosts]]\nname = \"gpu\"\ndescription = \"remote\"\nbase_url = \"http://gpu:8188\"\n",
         );
 
-        let loaded = load(&file).unwrap();
+        let loaded = load_hosts(&file).unwrap();
 
         assert_eq!(
             loaded.hosts,
@@ -135,7 +137,7 @@ mod tests {
                 base_url: "http://gpu:8188/".to_string(),
             }]
         );
-        assert_ne!(loaded.hosts, builtin_env().hosts);
+        assert_ne!(loaded.hosts, builtin_hosts().hosts);
     }
 
     #[test]
@@ -147,7 +149,7 @@ mod tests {
              [[hosts]]\nname = \"a\"\ndescription = \"y\"\nbase_url = \"http://b\"\n",
         );
 
-        let error = load(&file).unwrap_err();
+        let error = load_hosts(&file).unwrap_err();
 
         assert!(error.contains("duplicate host"), "{error}");
     }
@@ -160,19 +162,19 @@ mod tests {
             "[[hosts]]\nname = \"a/b\"\ndescription = \"x\"\nbase_url = \"http://a\"\n",
         );
 
-        let error = load(&file).unwrap_err();
+        let error = load_hosts(&file).unwrap_err();
 
         assert!(error.contains("host name must not contain"), "{error}");
     }
 
     #[test]
     fn base_url_is_normalized_with_or_without_a_trailing_slash() {
-        let without = parse(
+        let without = parse_hosts(
             "[[hosts]]\nname = \"a\"\ndescription = \"x\"\nbase_url = \"http://a:8188\"\n",
             "test",
         )
         .unwrap();
-        let with = parse(
+        let with = parse_hosts(
             "[[hosts]]\nname = \"a\"\ndescription = \"x\"\nbase_url = \"http://a:8188//\"\n",
             "test",
         )
@@ -189,10 +191,10 @@ mod tests {
             ("ftp://example.com", "scheme must be http or https"),
             ("http://example.com/?x=1", "query or fragment"),
         ] {
-            let env = format!(
+            let text = format!(
                 "[[hosts]]\nname = \"a\"\ndescription = \"x\"\nbase_url = \"{base_url}\"\n"
             );
-            let error = parse(&env, "test").unwrap_err();
+            let error = parse_hosts(&text, "test").unwrap_err();
             assert!(error.contains(expected), "{error}");
             assert!(error.contains("host \"a\""), "{error}");
         }
@@ -206,7 +208,7 @@ mod tests {
             "[[hosts]]\nname = \"a\"\ndescription = \"x\"\nbase_url = \"  \"\n",
         );
 
-        let error = load(&file).unwrap_err();
+        let error = load_hosts(&file).unwrap_err();
 
         assert!(error.contains("empty base_url"), "{error}");
     }
@@ -219,7 +221,7 @@ mod tests {
             "[[hosts]]\nname = \"a\"\ndescription = \"x\"\nbase_url = \"http://a\"\ntoken = \"t\"\n",
         );
 
-        let error = load(&file).unwrap_err();
+        let error = load_hosts(&file).unwrap_err();
 
         assert!(error.contains("token"), "{error}");
     }

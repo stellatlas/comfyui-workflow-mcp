@@ -8,10 +8,8 @@ use crate::error::{ComfyError, Stage, preview_body};
 use crate::retry::with_retry;
 use comfyui_workflow_config::parse_base_url;
 
-use super::{
-    DownloadResponse, HistoryEntry, RemoteFile, Status, SubmitOk, error_chain, json_error,
-    parse_body, pretty,
-};
+use crate::models::{DownloadResponse, HistoryEntry, RemoteFile, Status, SubmitOk};
+use crate::protocol::{error_chain, json_error, parse_body, pretty};
 
 #[derive(Clone)]
 pub struct Client {
@@ -272,10 +270,7 @@ impl Client {
             });
         }
         if status == 200 {
-            return Ok(DownloadResponse {
-                response,
-                url: self.base.to_string(),
-            });
+            return Ok(DownloadResponse::new(response, self.base.to_string()));
         }
 
         let body = self.text(response).await?;

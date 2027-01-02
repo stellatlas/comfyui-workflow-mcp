@@ -4,22 +4,21 @@
 #![warn(unreachable_pub)]
 
 mod builtin;
-mod env;
-mod environment;
 mod error;
+mod hosts;
 mod manifest;
 mod messages;
-mod setting;
+mod runtime_env;
+mod settings;
 mod workflow;
 
 #[cfg(test)]
-mod setting_tests;
+mod settings_tests;
 
 use builtin::messages as builtin_messages;
 
 pub use builtin::descriptions as builtin_descriptions;
-pub use env::{Host, parse_base_url};
-pub use environment::{STELLATLAS_ENV_VARS, home_dir};
+pub use hosts::{Host, parse_base_url};
 pub use manifest::{Hook, HookSet};
 pub use manifest::{
     HookWhen, Manifest, Param, ParamType, is_integer, is_leaf_scalar, json_kind, pointer,
@@ -28,18 +27,19 @@ pub use messages::{
     ComfyMessages, FileMessages, Messages, ParamMessages, RecipeMessages, RunMessages,
     ToolMessages, builtin, fill,
 };
-pub use setting::{Descriptions, LogLevel, Paths, Setting, Timings};
+pub use runtime_env::{STELLATLAS_ENV_VARS, home_dir};
+pub use settings::{Descriptions, LogLevel, Paths, Settings, Timings};
 pub use workflow::{Workflow, Workflows, report_broken};
 
 #[derive(Debug)]
-pub struct Config {
-    pub setting: Setting,
+pub struct LoadedConfig {
+    pub settings: Settings,
     pub workflows: Workflows,
     pub config_file: std::path::PathBuf,
 }
 
 /// Every tool call reloads and reports broken workflows that were not present on the previous call.
-pub fn load() -> Result<Config, String> {
+pub fn load() -> Result<LoadedConfig, String> {
     let config = load_unlogged()?;
     report_broken(&config.workflows);
     Ok(config)
@@ -47,16 +47,16 @@ pub fn load() -> Result<Config, String> {
 
 /// Startup must initialize logging before the first warning can reach a sink,
 /// so it loads silently and calls `report_broken` once the logger is ready.
-pub fn load_unlogged() -> Result<Config, String> {
-    let (config_file, setting) = setting::load()?;
-    combine(setting, config_file)
+pub fn load_unlogged() -> Result<LoadedConfig, String> {
+    let loaded = settings::load_settings()?;
+    combine(loaded.settings, loaded.config_file)
 }
 
-fn combine(setting: Setting, config_file: std::path::PathBuf) -> Result<Config, String> {
-    let env = env::load(&setting.paths.env_file)?;
-    let workflows = workflow::load(&setting.paths.workflows_dir, &env.hosts);
-    Ok(Config {
-        setting,
+fn combine(settings: Settings, config_file: std::path::PathBuf) -> Result<LoadedConfig, String> {
+    let hosts = hosts::load_hosts(&settings.paths.env_file)?;
+    let workflows = workflow::load(&settings.paths.workflows_dir, &hosts.hosts);
+    Ok(LoadedConfig {
+        settings,
         workflows,
         config_file,
     })
@@ -95,7 +95,7 @@ fn validate_name(kind: &str, name: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::environment::Env;
+    use crate::runtime_env::RuntimeEnv;
     use std::fs;
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
@@ -106,9 +106,9 @@ mod tests {
         path
     }
 
-    fn load_from(config_file: &Path, home: &Path) -> Result<Config, String> {
+    fn load_from(config_file: &Path, home: &Path) -> Result<LoadedConfig, String> {
         combine(
-            setting::load_with(config_file, home, &Env::empty())?,
+            settings::load_settings_from_file(config_file, home, &RuntimeEnv::empty())?,
             config_file.to_path_buf(),
         )
     }

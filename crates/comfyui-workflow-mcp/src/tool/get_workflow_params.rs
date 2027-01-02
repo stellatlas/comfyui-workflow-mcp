@@ -1,44 +1,46 @@
 use rmcp::model::{CallToolResult, JsonObject, Tool};
 use rmcp::schemars;
 use rmcp::schemars::JsonSchema;
-use rmcp::{ErrorData, tool, tool_router};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value as Json, json};
 
 use comfyui_workflow_config::Descriptions;
 use comfyui_workflow_core::get_workflow_params as core_get_workflow_params;
 
-use crate::output::{self, with_discovery_output_schema};
+use super::{deserialize_args, input_schema, json_result, with_success_or_errors_schema};
 
-use super::{Server, args_schema, parse_args};
-
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema)]
 struct GetWorkflowParamsArgs {
     host_name: String,
     workflow_name: String,
 }
 
-#[tool_router(router = get_workflow_params_router, vis = "pub(super)")]
-impl Server {
-    #[tool]
-    async fn get_workflow_params(
-        &self,
-        arguments: JsonObject,
-    ) -> Result<CallToolResult, ErrorData> {
-        let args = match parse_args::<GetWorkflowParamsArgs>(arguments) {
-            Ok(args) => args,
-            Err(result) => return Ok(result),
-        };
-        Ok(
-            match core_get_workflow_params(&args.host_name, &args.workflow_name) {
-                Ok(value) => output::success(value),
-                Err(err) => output::fail(vec![err]),
-            },
-        )
-    }
+pub(super) fn call(arguments: JsonObject) -> CallToolResult {
+    let args = match deserialize_args::<GetWorkflowParamsArgs>(arguments) {
+        Ok(args) => args,
+        Err(result) => return result,
+    };
+    json_result(core_get_workflow_params(
+        &args.host_name,
+        &args.workflow_name,
+    ))
 }
 
 pub(super) fn tool(descriptions: &Descriptions) -> Tool {
+    with_success_or_errors_schema(
+        Tool::new(
+            "get_workflow_params",
+            descriptions.get_workflow_params_tool.clone(),
+            input_schema::<GetWorkflowParamsArgs>(&[
+                ("host_name", &descriptions.host_name_arg),
+                ("workflow_name", &descriptions.workflow_name_arg),
+            ]),
+        ),
+        output_schema(),
+    )
+}
+
+fn output_schema() -> Json {
     let parameter = json!({
         "type": "object",
         "properties": {
@@ -81,20 +83,9 @@ pub(super) fn tool(descriptions: &Descriptions) -> Tool {
         "required": ["type"],
         "additionalProperties": false
     });
-    let success = json!({
+    json!({
         "type": "object",
         "description": "Map from parameter name to parameter schema.",
         "additionalProperties": parameter
-    });
-    with_discovery_output_schema(
-        Tool::new(
-            "get_workflow_params",
-            descriptions.get_workflow_params_tool.clone(),
-            args_schema::<GetWorkflowParamsArgs>(&[
-                ("host_name", &descriptions.host_name_arg),
-                ("workflow_name", &descriptions.workflow_name_arg),
-            ]),
-        ),
-        success,
-    )
+    })
 }

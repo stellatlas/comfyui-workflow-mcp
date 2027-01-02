@@ -4,43 +4,53 @@
 use serde_json::{Map, Value as Json, json};
 
 use comfyui_workflow_config::{
-    self as config, Descriptions, Messages, Param, ParamType, Workflow, Workflows, fill,
+    self as config, Descriptions, Host, Messages, Param, ParamType, Workflow, Workflows, fill,
 };
 
 pub fn list_hosts() -> Result<Json, String> {
     let loaded = config::load()?;
-    Ok(hosts(&loaded.workflows, &loaded.setting.descriptions))
+    Ok(hosts(&loaded.workflows, &loaded.settings.descriptions))
 }
 
 pub fn list_workflows(host_name: &str) -> Result<Json, String> {
     let loaded = config::load()?;
     let workflows = &loaded.workflows;
-    if workflows.host(host_name).is_none() {
-        return Err(unknown_host(workflows, host_name, &loaded.setting.messages));
-    }
+    find_host(workflows, host_name, &loaded.settings.messages)?;
     Ok(host_workflows(
         workflows,
         host_name,
-        &loaded.setting.descriptions,
+        &loaded.settings.descriptions,
     ))
 }
 
 pub fn get_workflow_params(host_name: &str, workflow_name: &str) -> Result<Json, String> {
     let loaded = config::load()?;
     let workflows = &loaded.workflows;
-    let messages = &loaded.setting.messages;
-    if workflows.host(host_name).is_none() {
-        return Err(unknown_host(workflows, host_name, messages));
-    }
-    let Some(workflow) = workflows.get(host_name, workflow_name) else {
-        return Err(unknown_workflow(
-            workflows,
-            host_name,
-            workflow_name,
-            messages,
-        ));
-    };
+    let messages = &loaded.settings.messages;
+    find_host(workflows, host_name, messages)?;
+    let workflow = find_workflow(workflows, host_name, workflow_name, messages)?;
     Ok(workflow_params(workflow))
+}
+
+pub(crate) fn find_host<'a>(
+    workflows: &'a Workflows,
+    name: &str,
+    messages: &Messages,
+) -> Result<&'a Host, String> {
+    workflows
+        .host(name)
+        .ok_or_else(|| unknown_host(workflows, name, messages))
+}
+
+pub(crate) fn find_workflow<'a>(
+    workflows: &'a Workflows,
+    host: &str,
+    name: &str,
+    messages: &Messages,
+) -> Result<&'a Workflow, String> {
+    workflows
+        .get(host, name)
+        .ok_or_else(|| unknown_workflow(workflows, host, name, messages))
 }
 
 // An unknown name lists every available name:
@@ -73,7 +83,7 @@ pub(crate) fn unknown_workflow(
     name: &str,
     messages: &Messages,
 ) -> String {
-    let names = workflows.names_of(host);
+    let names = workflows.workflow_names(host);
     if names.is_empty() {
         return fill(
             &messages.tools.unknown_workflow_without_workflows,
@@ -113,8 +123,7 @@ fn hosts(workflows: &Workflows, descriptions: &Descriptions) -> Json {
 
 fn host_workflows(workflows: &Workflows, host: &str, descriptions: &Descriptions) -> Json {
     let items: Vec<Json> = workflows
-        .of_host(host)
-        .into_iter()
+        .workflows_for_host(host)
         .map(|workflow| {
             json!({
                 "name": workflow.name,

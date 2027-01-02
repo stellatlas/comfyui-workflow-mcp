@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::error::FileError;
-use crate::home;
+use crate::paths::{self, LocalFileError};
 
 const CHUNK: usize = 64 * 1024;
 const NAME_BYTES: usize = 16;
@@ -17,7 +17,7 @@ const NAME_BYTES: usize = 16;
 /// the name is what the workflow JSON has to hold,
 /// the path is what still has to be uploaded.
 pub(crate) fn locate(raw: &str) -> Result<(PathBuf, String), FileError> {
-    locate_in(raw, &home::dir())
+    locate_in(raw, &paths::user_home_dir())
 }
 
 #[cfg(test)]
@@ -26,23 +26,20 @@ fn identify(raw: &str) -> Result<String, FileError> {
 }
 
 fn locate_in(raw: &str, home: &Path) -> Result<(PathBuf, String), FileError> {
-    let path = home::local_path(raw, home).ok_or_else(|| FileError::NotAbsolute {
+    let path = paths::local_path(raw, home).ok_or_else(|| FileError::NotAbsolute {
         raw: raw.to_string(),
     })?;
-    let metadata = std::fs::metadata(&path).map_err(|err| match err.kind() {
-        std::io::ErrorKind::NotFound => FileError::NotFound {
-            path: path.display().to_string(),
-        },
-        _ => FileError::Read {
-            path: path.display().to_string(),
-            detail: err.to_string(),
-        },
+    paths::regular_file_metadata(&path).map_err(|err| {
+        let path = path.display().to_string();
+        match err {
+            LocalFileError::NotFound => FileError::NotFound { path },
+            LocalFileError::NotAFile => FileError::NotAFile { path },
+            LocalFileError::Read(err) => FileError::Read {
+                path,
+                detail: err.to_string(),
+            },
+        }
     })?;
-    if !metadata.is_file() {
-        return Err(FileError::NotAFile {
-            path: path.display().to_string(),
-        });
-    }
 
     let name = format!("{}.{}", digest(&path)?, extension(&path)?);
     Ok((path, name))

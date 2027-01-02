@@ -1,6 +1,4 @@
-//! One run is one directory of artifacts:
-//! the result records that directory and the files actually present there,
-//! and failures keep the same directory listing when it already exists.
+//! Run artifact names and directory layout.
 //! The server names the directory so the artifacts land somewhere predictable.
 //! The stamp is a hand-rolled UTC civil date:
 //! the machine's timezone must not change the layout,
@@ -11,97 +9,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::error::{ParamError, RunError};
-use crate::recipe;
-use comfyui_workflow_comfy::ComfyError;
-use comfyui_workflow_config::Messages;
-
 pub(crate) const WORKFLOW_NAME: &str = "workflow.json";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunOutput {
-    pub dir: PathBuf,
-    pub files: Vec<String>,
-}
-
-impl RunOutput {
-    /// The directory is the source of truth for artifacts:
-    /// listing what is actually there keeps success and partial failures consistent.
-    pub(crate) fn from_dir(dir: &Path) -> Self {
-        // Listing is best-effort so an unreadable directory cannot hide the run's original error.
-        let mut files: Vec<String> = fs::read_dir(dir)
-            .map(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .filter(|entry| entry.file_type().is_ok_and(|ty| ty.is_file()))
-                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        files.sort_by(|left, right| {
-            let rank = |name: &str| match name {
-                name if name == recipe::SNAPSHOT_NAME => 0,
-                WORKFLOW_NAME => 1,
-                _ => 2,
-            };
-            rank(left).cmp(&rank(right)).then_with(|| left.cmp(right))
-        });
-        Self {
-            dir: dir.to_path_buf(),
-            files,
-        }
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct RunFailure {
-    error: RunError,
-    output: Option<RunOutput>,
-}
-
-impl RunFailure {
-    fn new(error: RunError) -> Self {
-        Self {
-            error,
-            output: None,
-        }
-    }
-
-    pub(crate) fn with_output(error: RunError, output: RunOutput) -> Self {
-        Self {
-            error,
-            output: Some(output),
-        }
-    }
-
-    pub(crate) fn render_errors(&self, messages: &Messages) -> Vec<String> {
-        self.error.render_errors(messages)
-    }
-
-    pub(crate) fn output(&self) -> Option<&RunOutput> {
-        self.output.as_ref()
-    }
-}
-
-impl From<RunError> for RunFailure {
-    fn from(error: RunError) -> Self {
-        Self::new(error)
-    }
-}
-
-impl From<ParamError> for RunFailure {
-    fn from(value: ParamError) -> Self {
-        Self::new(value.into())
-    }
-}
-
-impl From<ComfyError> for RunFailure {
-    fn from(value: ComfyError) -> Self {
-        Self::new(value.into())
-    }
-}
-
-fn utc_stamp(now: SystemTime) -> String {
+pub(crate) fn utc_stamp(now: SystemTime) -> String {
     let secs = now
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -171,9 +81,8 @@ pub(crate) fn extension_of(filename: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
+    use std::time::Duration;
 
     fn at(secs: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(secs)
@@ -212,23 +121,5 @@ mod tests {
         assert_eq!(extension_of("ComfyUI_00001_.PNG"), "png");
         assert_eq!(extension_of("clip.mp4"), "mp4");
         assert_eq!(extension_of("no-extension"), "png");
-    }
-
-    #[test]
-    fn run_output_lists_actual_files_with_metadata_first() {
-        let root = tempfile::tempdir().unwrap();
-        for name in ["1.png", "workflow.json", "0.png", "recipe.json"] {
-            fs::write(root.path().join(name), b"x").unwrap();
-        }
-
-        assert_eq!(
-            RunOutput::from_dir(root.path()).files,
-            vec![
-                "recipe.json".to_string(),
-                "workflow.json".to_string(),
-                "0.png".to_string(),
-                "1.png".to_string()
-            ]
-        );
     }
 }

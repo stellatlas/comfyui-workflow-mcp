@@ -6,8 +6,8 @@ use serde::Deserialize;
 use toml::Value;
 
 use super::builtin::CONFIG_TOML;
-use super::environment::Env;
 use super::messages::Messages;
+use super::runtime_env::RuntimeEnv;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -66,7 +66,7 @@ pub struct Descriptions {
 
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Setting {
+pub struct Settings {
     pub log_level: LogLevel,
     pub paths: Paths,
     pub timings: Timings,
@@ -74,21 +74,36 @@ pub struct Setting {
     pub messages: Messages,
 }
 
-pub(super) fn load() -> Result<(PathBuf, Setting), String> {
-    let env = Env::process();
+pub(super) struct LoadedSettings {
+    pub(super) config_file: PathBuf,
+    pub(super) settings: Settings,
+}
+
+pub(super) fn load_settings() -> Result<LoadedSettings, String> {
+    let env = RuntimeEnv::process();
     let home = env
         .home_dir()
         .ok_or_else(|| "HOME is not set".to_string())?;
-    load_from_env(&home, &env)
+    load_with_runtime_env(&home, &env)
 }
 
-pub(super) fn load_from_env(home: &Path, env: &Env) -> Result<(PathBuf, Setting), String> {
+pub(super) fn load_with_runtime_env(
+    home: &Path,
+    env: &RuntimeEnv,
+) -> Result<LoadedSettings, String> {
     let config_file = env.config_file(home);
-    let setting = load_with(&config_file, home, env)?;
-    Ok((config_file, setting))
+    let settings = load_settings_from_file(&config_file, home, env)?;
+    Ok(LoadedSettings {
+        config_file,
+        settings,
+    })
 }
 
-pub(super) fn load_with(config_file: &Path, home: &Path, env: &Env) -> Result<Setting, String> {
+pub(super) fn load_settings_from_file(
+    config_file: &Path,
+    home: &Path,
+    env: &RuntimeEnv,
+) -> Result<Settings, String> {
     let builtin = expand_paths(parse_toml(CONFIG_TOML, "sim/config.toml")?, home, home, env)?;
     build(builtin.clone(), "sim/config.toml")?;
 
@@ -106,12 +121,12 @@ pub(super) fn load_with(config_file: &Path, home: &Path, env: &Env) -> Result<Se
         Err(err) => return Err(format!("{}: {err}", config_file.display())),
     };
 
-    let mut setting = build(merge(user, builtin), &config_file.display().to_string())?;
-    apply_stellatlas_paths(&mut setting.paths, env);
-    Ok(setting)
+    let mut settings = build(merge(user, builtin), &config_file.display().to_string())?;
+    apply_stellatlas_paths(&mut settings.paths, env);
+    Ok(settings)
 }
 
-fn apply_stellatlas_paths(paths: &mut Paths, env: &Env) {
+fn apply_stellatlas_paths(paths: &mut Paths, env: &RuntimeEnv) {
     if let Some(dir) = env.stellatlas_share_dir() {
         paths.env_file = dir.join("env.toml");
         paths.workflows_dir = dir.join("workflows");
@@ -128,7 +143,7 @@ fn parse_toml(text: &str, file: &str) -> Result<Value, String> {
     toml::from_str(text).map_err(|err| format!("{file}: {err}"))
 }
 
-fn build(value: Value, file: &str) -> Result<Setting, String> {
+fn build(value: Value, file: &str) -> Result<Settings, String> {
     value.try_into().map_err(|err| format!("{file}: {err}"))
 }
 
@@ -148,7 +163,7 @@ fn merge(user: Value, builtin: Value) -> Value {
     }
 }
 
-fn expand_paths(value: Value, base: &Path, home: &Path, env: &Env) -> Result<Value, String> {
+fn expand_paths(value: Value, base: &Path, home: &Path, env: &RuntimeEnv) -> Result<Value, String> {
     let mut table = match value {
         Value::Table(table) => table,
         _ => return Err("expected a table".to_string()),
@@ -165,7 +180,7 @@ fn expand_paths(value: Value, base: &Path, home: &Path, env: &Env) -> Result<Val
     Ok(Value::Table(table))
 }
 
-fn expand_path(raw: &str, base: &Path, home: &Path, env: &Env) -> Result<PathBuf, String> {
+fn expand_path(raw: &str, base: &Path, home: &Path, env: &RuntimeEnv) -> Result<PathBuf, String> {
     let text = expand_vars(raw, env)?;
     let text = match text.strip_prefix("~/") {
         Some(rest) => home.join(rest).to_string_lossy().into_owned(),
@@ -179,7 +194,7 @@ fn expand_path(raw: &str, base: &Path, home: &Path, env: &Env) -> Result<PathBuf
     })
 }
 
-fn expand_vars(raw: &str, env: &Env) -> Result<String, String> {
+fn expand_vars(raw: &str, env: &RuntimeEnv) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = raw;
     while let Some(start) = rest.find("${") {

@@ -14,15 +14,11 @@ use serde_json::{Map, Value as Json};
 use crate::error::RunError;
 use crate::overrides;
 use crate::recipe;
-use crate::result::{RunFailure, RunOutput, WORKFLOW_NAME, create_run_dir};
+use crate::run::artifacts::{WORKFLOW_NAME, create_run_dir};
+use crate::run::result::{RunFailure, RunOutput};
+use crate::run::{download, upload};
 use comfyui_workflow_comfy::{self as comfy, Client, ComfyError, Stage};
 use comfyui_workflow_config::{Messages, Workflow};
-
-mod download;
-mod upload;
-
-#[cfg(test)]
-mod download_tests;
 
 pub(crate) struct RunTiming {
     pub(crate) deadline: Instant,
@@ -32,7 +28,7 @@ pub(crate) struct RunTiming {
 
 /// Returns the directory and the files actually present there:
 /// drawn values stay in the artifacts, not in the response.
-pub(crate) async fn execute(
+pub(crate) async fn execute_run(
     client: &Client,
     workflow: &Workflow,
     params: &Map<String, Json>,
@@ -57,7 +53,7 @@ pub(crate) async fn execute(
 
     // Local file validation and hashing must finish before the run directory exists:
     // a missing or unreadable file must not leave an empty directory behind.
-    let prepared = upload::prepare_files(&files, messages).await?;
+    let prepared = upload::prepare(&files, messages).await?;
 
     // Unique within one process only, so a nanosecond timestamp replaces a uuid.
     let nanos = SystemTime::now()
@@ -152,7 +148,7 @@ pub(crate) async fn execute(
         "execution finished"
     );
 
-    download::download_files(client, &remote, &dir, deadline, timeout, messages)
+    download::download_all(client, &remote, &dir, deadline, timeout, messages)
         .await
         .map_err(|err| failure_at(err, &dir))?;
     let output = RunOutput::from_dir(&dir);
@@ -234,7 +230,7 @@ async fn poll(
 // Every network phase shares one deadline:
 // the configured limit is a promise about the whole run,
 // not about the polling loop alone.
-async fn phase<T, E>(
+pub(super) async fn phase<T, E>(
     deadline: Instant,
     timeout: Duration,
     stage: &str,
@@ -276,33 +272,4 @@ fn write_workflow(dir: &Path, prompt: &Json) -> Result<(), RunError> {
     let path = dir.join(WORKFLOW_NAME);
     let bytes = serde_json::to_vec_pretty(prompt).map_err(|err| RunError::io(path.clone(), err))?;
     std::fs::write(&path, bytes).map_err(|err| RunError::io(path, err))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::future::pending;
-    use std::time::{Duration, Instant};
-
-    use crate::error::RunError;
-    use comfyui_workflow_config::builtin;
-
-    use super::phase;
-
-    #[tokio::test]
-    async fn a_phase_past_the_deadline_names_the_stage() {
-        let messages = builtin();
-        let err = phase::<(), RunError>(
-            Instant::now(),
-            Duration::from_secs(300),
-            &messages.run.stage_upload,
-            pending(),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(
-            err.to_string(),
-            "timed out after 300s while uploading files"
-        );
-    }
 }

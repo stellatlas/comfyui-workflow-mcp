@@ -6,8 +6,6 @@
 
 #![warn(unreachable_pub)]
 
-mod logging;
-mod output;
 mod startup;
 mod tool;
 

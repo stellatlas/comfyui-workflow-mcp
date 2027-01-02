@@ -14,13 +14,13 @@ use super::Workflow;
 // Workflows live under `<workflows_dir>/<host>/`,
 // so anything else at the top level is a layout mistake worth reporting:
 // a flat `workflows/foo.json` would otherwise look like "my workflow disappeared" with no hint why.
-pub(super) fn scan_root(
+pub(super) fn report_layout_errors(
     dir: &Path,
     hosts: &[Host],
     broken: &mut Vec<LoadError>,
 ) -> Result<(), LoadError> {
     let at = LoadError::at_file(dir);
-    let Some(entries) = read_dir_or_missing(dir, "workflows root is not a directory")? else {
+    let Some(entries) = read_dir_if_exists(dir, "workflows root is not a directory")? else {
         return Ok(());
     };
 
@@ -68,10 +68,7 @@ pub(super) fn scan_root(
     Ok(())
 }
 
-fn read_dir_or_missing(
-    dir: &Path,
-    not_a_directory: &str,
-) -> Result<Option<fs::ReadDir>, LoadError> {
+fn read_dir_if_exists(dir: &Path, not_a_directory: &str) -> Result<Option<fs::ReadDir>, LoadError> {
     let at = LoadError::at_file(dir);
     let metadata = match fs::metadata(dir) {
         Ok(metadata) => metadata,
@@ -97,9 +94,9 @@ fn read_dir_or_missing(
 // A missing directory is an empty set, not a failure:
 // a host may not have any workflow yet.
 // An unreadable path is a broken entry, and so is a half pair.
-pub(super) fn pairs(dir: &Path) -> (Vec<PathBuf>, Vec<LoadError>) {
+pub(super) fn workflow_pairs(dir: &Path) -> (Vec<PathBuf>, Vec<LoadError>) {
     let at = LoadError::at_file(dir);
-    let entries = match read_dir_or_missing(dir, "host directory is not a directory") {
+    let entries = match read_dir_if_exists(dir, "host directory is not a directory") {
         Ok(Some(entries)) => entries,
         Ok(None) => return (Vec::new(), Vec::new()),
         Err(err) => return (Vec::new(), vec![err]),
@@ -145,7 +142,7 @@ pub(super) fn pairs(dir: &Path) -> (Vec<PathBuf>, Vec<LoadError>) {
         }
     }
 
-    jsons.sort_by_key(|path| file_name(path));
+    jsons.sort_by_key(|path| sort_name(path));
 
     let mut paired = Vec::with_capacity(jsons.len());
     for json in jsons {
@@ -181,7 +178,7 @@ pub(super) fn pairs(dir: &Path) -> (Vec<PathBuf>, Vec<LoadError>) {
 }
 
 // All errors are collected, so one broken pair reports everything wrong with it at once.
-pub(super) fn load_pair(json_path: &Path, host: &str) -> Result<Workflow, Vec<LoadError>> {
+pub(super) fn load_workflow(json_path: &Path, host: &str) -> Result<Workflow, Vec<LoadError>> {
     let at = LoadError::at_file(json_path);
     let toml_path = json_path.with_extension("toml");
     let mut errors = Vec::new();
@@ -272,7 +269,7 @@ pub(super) fn load_pair(json_path: &Path, host: &str) -> Result<Workflow, Vec<Lo
     })
 }
 
-fn file_name(path: &Path) -> Vec<u8> {
+fn sort_name(path: &Path) -> Vec<u8> {
     path.file_name()
         .map(|name| name.as_encoded_bytes().to_vec())
         .unwrap_or_default()

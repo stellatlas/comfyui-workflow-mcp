@@ -7,7 +7,7 @@ use comfyui_workflow_comfy::test_support;
 use comfyui_workflow_comfy::{Client, RemoteFile, RemoteKind};
 use comfyui_workflow_config::builtin;
 
-use super::download::download_files;
+use super::download::download_all;
 
 fn remote(filename: &str) -> RemoteFile {
     RemoteFile {
@@ -30,7 +30,7 @@ async fn downloads_stream_to_slots_concurrently() {
     let client = Client::new(&format!("http://{addr}")).unwrap();
     let remote = vec![remote("a.png"), remote("b.png")];
 
-    download_files(
+    download_all(
         &client,
         &remote,
         dir.path(),
@@ -65,7 +65,7 @@ async fn a_failed_download_is_removed_and_named_in_the_error() {
     let mut messages = builtin().clone();
     messages.run.download_failed = "CUSTOM {name} | {path} | {detail}".to_string();
 
-    let error = download_files(
+    let error = download_all(
         &client,
         &[remote("bad.png")],
         dir.path(),
@@ -101,7 +101,7 @@ async fn partial_failure_keeps_successful_outputs() {
     let client = Client::new(&format!("http://{addr}")).unwrap();
     let remote = vec![remote("bad.png"), remote("good.png")];
 
-    let error = download_files(
+    let error = download_all(
         &client,
         &remote,
         dir.path(),
@@ -141,7 +141,7 @@ async fn failure_keeps_unstarted_outputs_as_failed() {
         remote("d.png"),
     ];
 
-    let error = download_files(
+    let error = download_all(
         &client,
         &remote,
         dir.path(),

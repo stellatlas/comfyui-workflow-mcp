@@ -201,11 +201,7 @@ impl ParamError {
                 &params.bad_target,
                 &[("param", param), ("pointer", pointer)],
             ),
-            Self::Multiple(items) => items
-                .iter()
-                .map(|err| err.render(messages))
-                .collect::<Vec<_>>()
-                .join(&messages.run.multiple_separator),
+            Self::Multiple(_) => unreachable!("render_errors expands Multiple"),
         }
     }
 }

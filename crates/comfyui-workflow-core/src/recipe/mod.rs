@@ -13,7 +13,7 @@ use std::path::Path;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value as Json};
 
-use crate::home;
+use crate::paths::{self, LocalFileError};
 use comfyui_workflow_config::{Messages, fill};
 
 // Large enough for any realistic workflow input, small enough that a mistaken file cannot
@@ -99,27 +99,27 @@ impl From<RawRecipe> for Recipe {
 }
 
 pub(crate) fn load(raw: &str) -> Result<Recipe, RecipeError> {
-    load_in(raw, &home::dir())
+    load_in(raw, &paths::user_home_dir())
 }
 
 fn load_in(raw: &str, home: &Path) -> Result<Recipe, RecipeError> {
-    let path = home::local_path(raw, home).ok_or_else(|| RecipeError::NotAbsolute {
+    let path = paths::local_path(raw, home).ok_or_else(|| RecipeError::NotAbsolute {
         raw: raw.to_string(),
     })?;
 
     let path_text = path.display().to_string();
-    let metadata = std::fs::metadata(&path).map_err(|err| match err.kind() {
-        std::io::ErrorKind::NotFound => RecipeError::NotFound {
+    let metadata = paths::regular_file_metadata(&path).map_err(|err| match err {
+        LocalFileError::NotFound => RecipeError::NotFound {
             path: path_text.clone(),
         },
-        _ => RecipeError::Read {
+        LocalFileError::NotAFile => RecipeError::NotAFile {
+            path: path_text.clone(),
+        },
+        LocalFileError::Read(err) => RecipeError::Read {
             path: path_text.clone(),
             detail: err.to_string(),
         },
     })?;
-    if !metadata.is_file() {
-        return Err(RecipeError::NotAFile { path: path_text });
-    }
     if metadata.len() > MAX_BYTES {
         return Err(RecipeError::TooLarge { path: path_text });
     }

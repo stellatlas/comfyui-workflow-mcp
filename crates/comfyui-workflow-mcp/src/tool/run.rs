@@ -1,35 +1,26 @@
 use rmcp::model::{CallToolResult, JsonObject, Tool};
 use rmcp::schemars;
 use rmcp::schemars::JsonSchema;
-use rmcp::{ErrorData, tool, tool_router};
 use serde::Deserialize;
-use serde_json::{Map, Value as Json};
+use serde_json::{Map, Value as Json, json};
 
 use comfyui_workflow_config::Descriptions;
 use comfyui_workflow_core::{RunRequest, execute};
 
-use crate::output::{self, with_run_output_schema};
+use super::{deserialize_args, input_schema, run_outcome, with_raw_output_schema};
 
-use super::{Server, args_schema, parse_args};
-
-#[derive(Debug, Deserialize, JsonSchema)]
-struct RunArgs {
-    #[serde(default)]
+#[derive(Deserialize, JsonSchema)]
+struct RunToolArgs {
     host_name: Option<String>,
-    #[serde(default)]
     workflow_name: Option<String>,
-    #[serde(default)]
     recipe_file: Option<String>,
-    #[serde(default)]
     params: Option<Map<String, Json>>,
-    #[serde(default)]
     output_path: Option<String>,
-    #[serde(default)]
     timeout_seconds: Option<u64>,
 }
 
-impl From<RunArgs> for RunRequest {
-    fn from(args: RunArgs) -> Self {
+impl From<RunToolArgs> for RunRequest {
+    fn from(args: RunToolArgs) -> Self {
         Self {
             host_name: args.host_name,
             workflow_name: args.workflow_name,
@@ -41,29 +32,50 @@ impl From<RunArgs> for RunRequest {
     }
 }
 
-#[tool_router(router = run_router, vis = "pub(super)")]
-impl Server {
-    #[tool]
-    async fn run(&self, arguments: JsonObject) -> Result<CallToolResult, ErrorData> {
-        let args = match parse_args::<RunArgs>(arguments) {
-            Ok(args) => args,
-            Err(result) => return Ok(result),
-        };
-        Ok(output::run_outcome(execute(args.into()).await))
-    }
+pub(super) async fn call(arguments: JsonObject) -> CallToolResult {
+    let args = match deserialize_args::<RunToolArgs>(arguments) {
+        Ok(args) => args,
+        Err(result) => return result,
+    };
+    run_outcome(execute(args.into()).await)
 }
 
 pub(super) fn tool(descriptions: &Descriptions) -> Tool {
-    with_run_output_schema(Tool::new(
-        "run",
-        descriptions.run_tool.clone(),
-        args_schema::<RunArgs>(&[
-            ("host_name", &descriptions.host_name_arg),
-            ("workflow_name", &descriptions.workflow_name_arg),
-            ("params", &descriptions.params_arg),
-            ("recipe_file", &descriptions.recipe_file_arg),
-            ("output_path", &descriptions.output_path_arg),
-            ("timeout_seconds", &descriptions.timeout_seconds_arg),
-        ]),
-    ))
+    with_raw_output_schema(
+        Tool::new(
+            "run",
+            descriptions.run_tool.clone(),
+            input_schema::<RunToolArgs>(&[
+                ("host_name", &descriptions.host_name_arg),
+                ("workflow_name", &descriptions.workflow_name_arg),
+                ("params", &descriptions.params_arg),
+                ("recipe_file", &descriptions.recipe_file_arg),
+                ("output_path", &descriptions.output_path_arg),
+                ("timeout_seconds", &descriptions.timeout_seconds_arg),
+            ]),
+        ),
+        output_schema(),
+    )
+}
+
+fn output_schema() -> Json {
+    json!({
+        "type": "object",
+        "properties": {
+            "output_dir": {
+                "type": "string",
+                "description": "Absolute path of the run directory when it exists."
+            },
+            "files": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "File names actually present in `output_dir`, including metadata files when written."
+            },
+            "errors": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Errors rendered from configured templates; absent on success."
+            }
+        }
+    })
 }

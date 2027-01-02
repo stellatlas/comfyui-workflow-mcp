@@ -4,14 +4,11 @@
 
 mod discovery;
 mod error;
-mod execution;
 mod file;
-mod home;
 mod overrides;
+mod paths;
 mod recipe;
-mod result;
-mod run_workflow;
+mod run;
 
 pub use discovery::{get_workflow_params, list_hosts, list_workflows};
-pub use result::RunOutput;
-pub use run_workflow::{RunOutcome, RunRequest, execute};
+pub use run::{RunOutcome, RunOutput, RunRequest, execute};

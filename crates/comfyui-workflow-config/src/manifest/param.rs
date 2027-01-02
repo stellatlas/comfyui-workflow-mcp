@@ -2,8 +2,12 @@ use serde_json::Value as Json;
 use toml::Spanned;
 
 use super::hooks::parse_hooks;
-use super::parse::{ParamLines, RawParam, Source, path_segments};
-use super::{MAX_SAFE_INT, Param, ParamType, RANDOM, is_integer, json_kind};
+use super::parse::RawParam;
+use super::source::{ParamLines, Source, path_segments};
+use super::{Param, ParamType, is_integer, json_kind};
+
+const RANDOM: &str = "random";
+const MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
 use crate::error::LoadError;
 
 pub(super) fn parse_param(
