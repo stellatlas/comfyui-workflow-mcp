@@ -10,6 +10,7 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use comfyui_workflow_config::STELLATLAS_ENV_VARS;
 use serde_json::Value as Json;
 use tempfile::TempDir;
 
@@ -104,6 +105,15 @@ pub(super) fn append_to_config(dir: &Path, text: &str) {
     std::fs::write(path, body).unwrap();
 }
 
+// Tests set their own isolated paths; dev-shell isolation variables must not leak into the child.
+pub(super) fn binary() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_comfyui-workflow-mcp"));
+    for name in STELLATLAS_ENV_VARS {
+        command.env_remove(name);
+    }
+    command
+}
+
 pub(super) fn session(requests: &[&str]) -> Session {
     let dir = TempDir::new().unwrap();
     write_config(dir.path());
@@ -111,7 +121,7 @@ pub(super) fn session(requests: &[&str]) -> Session {
 }
 
 pub(super) fn session_in(dir: &Path, requests: &[&str]) -> Session {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_comfyui-workflow-mcp"))
+    let mut child = binary()
         .env("HOME", dir)
         .env("XDG_CONFIG_HOME", xdg_config_home(dir))
         .env("XDG_STATE_HOME", dir.join("state"))

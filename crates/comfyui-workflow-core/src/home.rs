@@ -22,8 +22,5 @@ pub(crate) fn local_path(raw: &str, home: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    comfyui_workflow_config::home_dir().unwrap_or_else(|| PathBuf::from("/"))
 }

@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -7,6 +6,7 @@ use serde::Deserialize;
 use toml::Value;
 
 use super::builtin::CONFIG_TOML;
+use super::environment::Env;
 use super::messages::Messages;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -74,23 +74,22 @@ pub struct Setting {
     pub messages: Messages,
 }
 
-pub(super) fn load() -> Result<Setting, String> {
-    let home = home_dir()?;
-    let config_file = user_config_path(&home);
-    load_with(&config_file, &home, &|name| env::var(name).ok())
+pub(super) fn load() -> Result<(PathBuf, Setting), String> {
+    let env = Env::process();
+    let home = env
+        .home_dir()
+        .ok_or_else(|| "HOME is not set".to_string())?;
+    load_from_env(&home, &env)
 }
 
-pub(super) fn load_with(
-    config_file: &Path,
-    home: &Path,
-    vars: &dyn Fn(&str) -> Option<String>,
-) -> Result<Setting, String> {
-    let builtin = expand_paths(
-        parse_toml(CONFIG_TOML, "sim/config.toml")?,
-        home,
-        home,
-        vars,
-    )?;
+pub(super) fn load_from_env(home: &Path, env: &Env) -> Result<(PathBuf, Setting), String> {
+    let config_file = env.config_file(home);
+    let setting = load_with(&config_file, home, env)?;
+    Ok((config_file, setting))
+}
+
+pub(super) fn load_with(config_file: &Path, home: &Path, env: &Env) -> Result<Setting, String> {
+    let builtin = expand_paths(parse_toml(CONFIG_TOML, "sim/config.toml")?, home, home, env)?;
     build(builtin.clone(), "sim/config.toml")?;
 
     let user = match fs::read_to_string(config_file) {
@@ -100,22 +99,29 @@ pub(super) fn load_with(
                 parse_toml(&text, &config_file.display().to_string())?,
                 base,
                 home,
-                vars,
+                env,
             )?
         }
         Err(err) if err.kind() == ErrorKind::NotFound => Value::Table(Default::default()),
         Err(err) => return Err(format!("{}: {err}", config_file.display())),
     };
 
-    build(merge(user, builtin), &config_file.display().to_string())
+    let mut setting = build(merge(user, builtin), &config_file.display().to_string())?;
+    apply_stellatlas_paths(&mut setting.paths, env);
+    Ok(setting)
 }
 
-fn user_config_path(home: &Path) -> PathBuf {
-    let base = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| home.join(".config"));
-    base.join("comfyui-workflow-mcp/config.toml")
+fn apply_stellatlas_paths(paths: &mut Paths, env: &Env) {
+    if let Some(dir) = env.stellatlas_share_dir() {
+        paths.env_file = dir.join("env.toml");
+        paths.workflows_dir = dir.join("workflows");
+    }
+    if let Some(dir) = env.stellatlas_output_dir() {
+        paths.output_dir = dir;
+    }
+    if let Some(dir) = env.stellatlas_logs_dir() {
+        paths.logs_dir = dir;
+    }
 }
 
 fn parse_toml(text: &str, file: &str) -> Result<Value, String> {
@@ -142,12 +148,7 @@ fn merge(user: Value, builtin: Value) -> Value {
     }
 }
 
-fn expand_paths(
-    value: Value,
-    base: &Path,
-    home: &Path,
-    vars: &dyn Fn(&str) -> Option<String>,
-) -> Result<Value, String> {
+fn expand_paths(value: Value, base: &Path, home: &Path, env: &Env) -> Result<Value, String> {
     let mut table = match value {
         Value::Table(table) => table,
         _ => return Err("expected a table".to_string()),
@@ -155,7 +156,7 @@ fn expand_paths(
     if let Some(paths) = table.get_mut("paths").and_then(Value::as_table_mut) {
         for (key, value) in paths.iter_mut() {
             if let Some(text) = value.as_str() {
-                let expanded = expand_path(text, base, home, vars)
+                let expanded = expand_path(text, base, home, env)
                     .map_err(|err| format!("paths.{key}: {err}"))?;
                 *value = Value::String(expanded.to_string_lossy().into_owned());
             }
@@ -164,13 +165,8 @@ fn expand_paths(
     Ok(Value::Table(table))
 }
 
-fn expand_path(
-    raw: &str,
-    base: &Path,
-    home: &Path,
-    vars: &dyn Fn(&str) -> Option<String>,
-) -> Result<PathBuf, String> {
-    let text = expand_vars(raw, vars)?;
+fn expand_path(raw: &str, base: &Path, home: &Path, env: &Env) -> Result<PathBuf, String> {
+    let text = expand_vars(raw, env)?;
     let text = match text.strip_prefix("~/") {
         Some(rest) => home.join(rest).to_string_lossy().into_owned(),
         None => text,
@@ -183,7 +179,7 @@ fn expand_path(
     })
 }
 
-fn expand_vars(raw: &str, vars: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+fn expand_vars(raw: &str, env: &Env) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = raw;
     while let Some(start) = rest.find("${") {
@@ -197,7 +193,7 @@ fn expand_vars(raw: &str, vars: &dyn Fn(&str) -> Option<String>) -> Result<Strin
             Some((name, fallback)) => (name, Some(fallback)),
             None => (expr, None),
         };
-        let value = vars(name);
+        let value = env.var(name);
         let value = match value {
             Some(value) if !value.is_empty() => Some(value),
             // `:-` follows the shell and also falls back on an empty value.
@@ -211,11 +207,4 @@ fn expand_vars(raw: &str, vars: &dyn Fn(&str) -> Option<String>) -> Result<Strin
     }
     out.push_str(rest);
     Ok(out)
-}
-
-fn home_dir() -> Result<PathBuf, String> {
-    env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| !home.as_os_str().is_empty())
-        .ok_or_else(|| "HOME is not set".to_string())
 }

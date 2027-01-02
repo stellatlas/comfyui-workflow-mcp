@@ -25,8 +25,8 @@ pub(crate) async fn run() -> ExitCode {
     let setting = &config.setting;
     init_logging(&setting.paths.logs_dir, level_filter(setting.log_level));
 
-    // The configuration path is fixed, so the log names it once instead of tagging every value.
-    info!("config           $XDG_CONFIG_HOME/comfyui-workflow-mcp/config.toml");
+    // The resolved path is logged once so a wrong or missing override is visible immediately.
+    info!("config           {}", config.config_file.display());
     info!("log_level        {}", setting.log_level.as_str());
     info!("env_file         {}", setting.paths.env_file.display());
     info!("logs_dir         {}", setting.paths.logs_dir.display());

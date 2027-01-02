@@ -5,6 +5,7 @@
 
 mod builtin;
 mod env;
+mod environment;
 mod error;
 mod manifest;
 mod messages;
@@ -18,6 +19,7 @@ use builtin::messages as builtin_messages;
 
 pub use builtin::descriptions as builtin_descriptions;
 pub use env::{Host, parse_base_url};
+pub use environment::{STELLATLAS_ENV_VARS, home_dir};
 pub use manifest::{Hook, HookSet};
 pub use manifest::{
     HookWhen, Manifest, Param, ParamType, is_integer, is_leaf_scalar, json_kind, pointer,
@@ -33,6 +35,7 @@ pub use workflow::{Workflow, Workflows, report_broken};
 pub struct Config {
     pub setting: Setting,
     pub workflows: Workflows,
+    pub config_file: std::path::PathBuf,
 }
 
 /// Every tool call reloads and reports broken workflows that were not present on the previous call.
@@ -45,13 +48,18 @@ pub fn load() -> Result<Config, String> {
 /// Startup must initialize logging before the first warning can reach a sink,
 /// so it loads silently and calls `report_broken` once the logger is ready.
 pub fn load_unlogged() -> Result<Config, String> {
-    combine(setting::load()?)
+    let (config_file, setting) = setting::load()?;
+    combine(setting, config_file)
 }
 
-fn combine(setting: Setting) -> Result<Config, String> {
+fn combine(setting: Setting, config_file: std::path::PathBuf) -> Result<Config, String> {
     let env = env::load(&setting.paths.env_file)?;
     let workflows = workflow::load(&setting.paths.workflows_dir, &env.hosts);
-    Ok(Config { setting, workflows })
+    Ok(Config {
+        setting,
+        workflows,
+        config_file,
+    })
 }
 
 // Host names become directory names, workflow names come from file names:
@@ -87,13 +95,10 @@ fn validate_name(kind: &str, name: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::environment::Env;
     use std::fs;
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
-
-    fn no_vars(_name: &str) -> Option<String> {
-        None
-    }
 
     fn write_config(dir: &Path, text: &str) -> PathBuf {
         let path = dir.join("config.toml");
@@ -102,7 +107,10 @@ mod tests {
     }
 
     fn load_from(config_file: &Path, home: &Path) -> Result<Config, String> {
-        combine(setting::load_with(config_file, home, &no_vars)?)
+        combine(
+            setting::load_with(config_file, home, &Env::empty())?,
+            config_file.to_path_buf(),
+        )
     }
 
     // Points the config at files inside the temp dir, so the real environment stays untouched.

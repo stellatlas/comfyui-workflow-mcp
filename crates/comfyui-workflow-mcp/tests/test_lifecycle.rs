@@ -3,7 +3,7 @@
 //! so the protocol and the reload path are asserted against the real process.
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde_json::Value as Json;
 
@@ -45,14 +45,13 @@ fn runs_without_config_file_using_defaults() {
 
     assert_eq!(ids(&session), [1, 2, 3]);
     // The startup log names the config it read, so a wrong file is visible at a glance.
+    let resolved_config = xdg_config_home(dir.path()).join("comfyui-workflow-mcp/config.toml");
     assert!(
-        session.stderr.contains("config"),
-        "the startup log must name the config file path: {}",
-        session.stderr
-    );
-    assert!(
-        session.stderr.contains("comfyui-workflow-mcp/config.toml"),
-        "the startup log must name the config file path: {}",
+        session
+            .stderr
+            .contains(&resolved_config.display().to_string()),
+        "the startup log must name the resolved config file path {}: {}",
+        resolved_config.display(),
         session.stderr
     );
     // The default workflows directory does not exist yet,
@@ -78,7 +77,7 @@ fn a_new_workflow_shows_up_without_restarting() {
     std::fs::create_dir_all(&host_dir).unwrap();
     write_config_for(dir.path(), &root, "");
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_comfyui-workflow-mcp"))
+    let mut child = binary()
         .env("HOME", dir.path())
         .env("XDG_CONFIG_HOME", xdg_config_home(dir.path()))
         .env("XDG_STATE_HOME", dir.path().join("state"))
@@ -152,7 +151,7 @@ fn invalid_base_url_fails_before_serving() {
         )
         .unwrap();
 
-        let output = Command::new(env!("CARGO_BIN_EXE_comfyui-workflow-mcp"))
+        let output = binary()
             .env("HOME", dir.path())
             .env("XDG_CONFIG_HOME", xdg_config_home(dir.path()))
             .env("XDG_STATE_HOME", dir.path().join("state"))
@@ -186,7 +185,7 @@ fn broken_workflows_are_logged_once_across_reloads() {
     };
     write_broken("before");
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_comfyui-workflow-mcp"))
+    let mut child = binary()
         .env("HOME", dir.path())
         .env("XDG_CONFIG_HOME", xdg_config_home(dir.path()))
         .env("XDG_STATE_HOME", dir.path().join("state"))
